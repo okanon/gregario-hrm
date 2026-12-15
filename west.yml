@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+manifest:
+  remotes:
+    - name: ncs
+      url-base: https://github.com/nrfconnect
+
+  projects:
+    - name: nrf
+      repo-path: sdk-nrf
+      remote: ncs
+      revision: v3.4.3
+      import:
+        name-allowlist:
+          - zephyr
+          - hal_nordic
+          - nrfxlib
+          - cmsis_6
+          - mbedtls
+          - oberon-psa-crypto
+          - tf-psa-crypto
+
+  self:
+    path: gregario-hrm

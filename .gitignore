@@ -1,0 +1,33 @@
+# --- IDE / editors ---
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Local settings ---
+.mcp.json
+.claude/settings.local.json
+.env
+.env.*
+
+# --- Secrets / signing ---
+*.p12
+*.mobileprovision
+*.keystore
+*.jks
+
+# --- nRF Connect SDK / Zephyr build outputs ---
+build/
+build_*/
+twister-out*/
+*.uf2
+*.hex
+*.elf
+
+# --- West workspace (if initialized in this directory) ---
+.west/
