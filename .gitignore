@@ -31,3 +31,7 @@ twister-out*/
 
 # --- West workspace (if initialized in this directory) ---
 .west/
+
+# --- Python ---
+__pycache__/
+*.pyc
