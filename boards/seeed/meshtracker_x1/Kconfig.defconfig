@@ -1,5 +1,6 @@
 # SenseCAP MeshTracker X1 board configuration
 #
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
 # SPDX-License-Identifier: Apache-2.0
 
 if BOARD_MESHTRACKER_X1
