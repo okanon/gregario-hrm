@@ -47,3 +47,15 @@ This board definition is ported from [ZephCore](https://github.com/liquidraver/Z
 | `Kconfig.defconfig`                                                                                                                                                                                                                    | This repository               | Apache-2.0 |
 
 The ported files keep ZephCore's original copyright notices and `SPDX-License-Identifier: MIT`.
+
+### Changes from ZephCore
+
+Compared with ZephCore `0076c92` (2026-12-07), all ported files are unchanged except `meshtracker_x1_nrf52840.dts`:
+
+- The flash layout uses Zephyr's standard `nordic/nrf52840_partition_uf2_sdv7.dtsi` (UF2 bootloader with SoftDevice S140 v7). ZephCore includes `nordic/nrf52840_partition.dtsi`, deletes its partitions and redefines them in its own `common/nrf52_partitions_sdv7.dtsi`.
+- `qspi-ext.dtsi` and `nrf52_wakeup.dtsi` are included from this directory instead of ZephCore's `../../common/`.
+
+The two files that are not in ZephCore make the board usable by any Zephyr application, not only ZephCore:
+
+- `Kconfig.defconfig` enables the USB device stack and the CDC ACM console by default, as Zephyr's `xiao_ble` does. ZephCore sets up USB in its application instead; without this file, an application that does not do so fails to link because the console device (`cdc_acm_uart`) is missing.
+- `pre_dt_board.cmake` only suppresses the devicetree compiler warnings about nRF52840 nodes that share a unit address (`power`/`clock`, `acl`/`flash-controller`).
