@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+# Register this repository as a Zephyr module so that boards/ is searched.
+build:
+  settings:
+    board_root: .
