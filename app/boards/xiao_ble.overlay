@@ -1,0 +1,16 @@
+/*
+ * App-specific aliases for Seeed XIAO nRF52840.
+ *
+ * Only aliases are added here; no pin or peripheral configuration changes.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		led-red = &led0;   /* P0.26, active low */
+		led-green = &led1; /* P0.30, active low */
+		led-blue = &led2;  /* P0.06, active low */
+	};
+};

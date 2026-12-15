@@ -1,0 +1,18 @@
+/*
+ * App-specific aliases for SenseCAP MeshTracker X1.
+ *
+ * Only aliases are added here; no pin or peripheral configuration changes.
+ * The board's own led0/led1 aliases are green/red, so the app must not rely
+ * on them.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		led-red = &led_red;     /* P0.03, active high */
+		led-green = &led_green; /* P0.24, active high */
+		led-blue = &led_blue;   /* P0.28, active high (colour unverified on hardware) */
+	};
+};
