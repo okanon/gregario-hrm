@@ -305,6 +305,24 @@ def aggregate(report, exclude, reasons):
     return components, unknown, ignored_used
 
 
+def parse_extra_component(spec):
+    """Parse NAME|VERSION|LICENSES|COPYRIGHT[|NOTICE_FILE] into (name, Component, notice)."""
+    fields = [part.strip() for part in spec.split("|")]
+    if len(fields) not in (4, 5) or not fields[0] or not fields[2]:
+        raise SystemExit(
+            f"ERROR: --extra-component expects NAME|VERSION|LICENSES|COPYRIGHT[|NOTICE_FILE]: {spec!r}"
+        )
+    name, version, licenses, copyright_line = fields[:4]
+    notice = Path(fields[4]) if len(fields) == 5 and fields[4] else None
+    if notice is not None and not notice.is_file():
+        raise SystemExit(f"ERROR: --extra-component notice file not found: {notice}")
+
+    comp = Component(version=version, licenses=split_expression(licenses) - {NOASSERTION})
+    if copyright_line:
+        comp.copyrights.add(clean_copyright(copyright_line))
+    return name, comp, notice
+
+
 def short_version(version):
     if version in ("", "NoneVersion"):
         return "-"
@@ -417,6 +435,15 @@ def parse_args():
         default=[],
         help="Notice file to append verbatim (e.g. picolibc COPYING.picolibc)",
     )
+    ap.add_argument(
+        "--extra-component",
+        action="append",
+        default=[],
+        metavar="NAME|VERSION|LICENSES|COPYRIGHT[|NOTICE_FILE]",
+        help="Third-party code that the SBOM does not report as a component (e.g. code "
+        "vendored into an excluded repository). Adds a row to the components table, its "
+        "copyright notice and license texts, and appends NOTICE_FILE if given",
+    )
     return ap.parse_args()
 
 
@@ -428,15 +455,24 @@ def main():
     by_name, unknown, ignored_used = aggregate(report, args.exclude, reasons)
 
     renames = dict(item.split("=", 1) for item in args.rename)
-    components = sorted(
-        ((renames.get(name, name), comp) for name, comp in by_name.items()), key=lambda c: c[0]
-    )
+    named = {renames.get(name, name): comp for name, comp in by_name.items()}
+
+    extra_notices = list(args.extra_notice)
+    for spec in args.extra_component:
+        name, comp, notice = parse_extra_component(spec)
+        if name in named:
+            raise SystemExit(f"ERROR: --extra-component {name!r} is already a component")
+        named[name] = comp
+        if notice is not None and notice not in extra_notices:
+            extra_notices.append(notice)
+
+    components = sorted(named.items(), key=lambda c: c[0])
 
     texts, missing = collect_license_texts(
         components, report.extracted, args.licenses_dir, args.offline
     )
 
-    notice = render(args.product, components, texts, missing, args.extra_notice, ignored_used)
+    notice = render(args.product, components, texts, missing, extra_notices, ignored_used)
     args.output.write_text(notice, encoding="utf-8")
     print(
         f"Wrote {args.output}: {len(components)} components, {len(texts)} license texts",
