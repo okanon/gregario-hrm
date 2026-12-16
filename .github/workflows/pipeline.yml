@@ -33,8 +33,6 @@ jobs:
           - board: meshtracker_x1/nrf52840
             name: meshtracker-x1
             product: gregario-hrm firmware (SenseCAP MeshTracker X1)
-            # The X1 board definition is ported from ZephCore (MIT).
-            # NAME|VERSION|LICENSES|COPYRIGHT|NOTICE_FILE, see spdx_to_notices.py
             extra_component: "liquidraver/ZephCore (MeshTracker X1 board definition)|0076c92|MIT|Copyright (c) 2026 ZephCore|boards/seeed/meshtracker_x1/LICENSE.ZephCore"
 
     steps:
