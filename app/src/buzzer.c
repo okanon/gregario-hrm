@@ -10,6 +10,7 @@
  */
 
 #include "buzzer.h"
+#include "safety.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
@@ -119,14 +120,8 @@ void buzzer_power_on(void)
 		{ NOTE_G7, 70 },  { REST, GAP_MS },
 		{ NOTE_C8, 160 },
 	};
-	uint32_t reas = nrf_power_resetreas_get(NRF_POWER);
-
-	/*
-	 * The bootloader leaves RESETREAS to the application; clear it so that
-	 * the next boot does not see this boot's cause.
-	 */
-	nrf_power_resetreas_clear(NRF_POWER, reas);
-	printk("buzzer: reset reason 0x%08x\n", reas);
+	/* Read and cleared once at boot by safety.c. */
+	uint32_t reas = safety_reset_reason();
 
 	if (reas & NO_TONE_RESETREAS) {
 		return;

@@ -23,6 +23,7 @@
 #define SAFETY_H_
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Hardware watchdog timeout. safety_poll() must run well within this. */
 #define SAFETY_WDT_TIMEOUT_MS 4000
@@ -56,6 +57,15 @@ const char *safety_wdt_status(void);
  * Whether USB power (VBUS) is present.
  */
 bool safety_usb_powered(void);
+
+/**
+ * Reset reason of this boot (nRF RESETREAS bits, POWER_RESETREAS_*_Msk).
+ *
+ * RESETREAS is read once and cleared in SYS_INIT (the bootloader leaves it
+ * to the application), so that every module sees the same value and the
+ * next boot does not see this boot's cause. 0 means power-up.
+ */
+uint32_t safety_reset_reason(void);
 
 /**
  * Reboot into the UF2 bootloader (mass-storage DFU mode). Does not return.

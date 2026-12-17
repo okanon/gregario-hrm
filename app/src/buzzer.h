@@ -21,8 +21,8 @@
 /**
  * Play the power-on melody (rising C major arpeggio) if this boot is a
  * power on: power-up, wake from System OFF (button or USB), or the hardware
- * reset. Not after a watchdog reset, a soft reset or a CPU lockup. Reads
- * and clears RESETREAS.
+ * reset. Not after a watchdog reset, a soft reset or a CPU lockup (from
+ * safety_reset_reason()).
  *
  * Blocks for about 0.4 s; call once from main() before the main loop.
  */
