@@ -188,9 +188,23 @@ void safety_enter_dfu(void)
  * and GPIO drivers are initialized at PRE_KERNEL_1, so they are ready here.
  * A failure is reported but never stops the boot (see AGENTS.md).
  */
+static uint32_t reset_reason;
+
+uint32_t safety_reset_reason(void)
+{
+	return reset_reason;
+}
+
 static int safety_sys_init(void)
 {
 	int ret;
+
+	/*
+	 * Read and clear the reset reason once, here, for all modules
+	 * (safety_reset_reason()). RESETREAS bits are cleared by writing 1.
+	 */
+	reset_reason = nrf_power_resetreas_get(NRF_POWER);
+	nrf_power_resetreas_clear(NRF_POWER, reset_reason);
 
 	/* Record whether a previous firmware left the WDT running. */
 	wdt_inherited = nrf_wdt_started_check(NRF_WDT);

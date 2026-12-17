@@ -96,7 +96,8 @@ int main(void)
 	leds_init();
 	buzzer_power_on();
 
-	printk("gregario-hrm bring-up on %s\n", CONFIG_BOARD_TARGET);
+	printk("gregario-hrm bring-up on %s, reset reason 0x%08x\n", CONFIG_BOARD_TARGET,
+	       safety_reset_reason());
 
 	while (1) {
 		/* The main loop feeds the watchdog: if it stalls, the SoC resets. */
