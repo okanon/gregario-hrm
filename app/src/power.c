@@ -44,6 +44,9 @@ static const struct gpio_dt_spec unused_gpios[] = {
 	/* P1.07: barometer, haptic driver and buzzer rail. buzzer.c switches it
 	 * on only while a tone plays. */
 	UNUSED_GPIO(DT_NODELABEL(sensor_power), enable_gpios)
+	/* P1.05: haptic driver (DRV2605) enable. Held low so that the driver
+	 * stays in standby while the rail is on for the buzzer. */
+	UNUSED_GPIO(DT_NODELABEL(haptic), en_gpios)
 	/* P1.06: battery ADC divider (to be switched on only while measuring). */
 	UNUSED_GPIO(DT_NODELABEL(vbat_enable), enable_gpios)
 	/* P0.15: QSPI flash rail. */
