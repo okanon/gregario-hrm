@@ -14,7 +14,7 @@
   <defs>
     <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="2048" height="2048">
       <rect width="2048" height="2048" fill="#fff"/>
-      <rect x="1180" y="838" width="240" height="118.5" fill="#000"/>
+      <rect x="1180" y="838" width="240" height="147" fill="#000"/>
     </mask>
   </defs>
   <g transform="scale(1.06)">
