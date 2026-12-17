@@ -20,6 +20,7 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
+#include "power.h"
 #include "safety.h"
 
 #define BLINK_INTERVAL_MS 500
@@ -99,7 +100,12 @@ int main(void)
 		/* The main loop feeds the watchdog: if it stalls, the SoC resets. */
 		safety_poll();
 
-		if (++tick >= TICKS_PER_BLINK) {
+		if (power_poll() == POWER_OFF_PENDING) {
+			/* Solid red until the button is released and power goes off. */
+			leds_set(BIT(LED_RED));
+			tick = 0;
+			lit = false;
+		} else if (++tick >= TICKS_PER_BLINK) {
 			tick = 0;
 			lit = !lit;
 

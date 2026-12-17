@@ -115,7 +115,14 @@ static bool button_hold_expired(void)
 {
 	int64_t now = k_uptime_get();
 
-	if (gpio_pin_get_dt(&dfu_button) <= 0) {
+	/*
+	 * Only with USB power: the UF2 bootloader returns to the app when USB is
+	 * not enumerated within 3 s (bootloader 2.6.3, main.c), so a DFU request
+	 * on battery is useless, and the hold then means power off (power.c).
+	 * USB DFU stays available through the 1200 bps touch and the hardware
+	 * reset (button held while plugging USB in).
+	 */
+	if (!safety_usb_powered() || gpio_pin_get_dt(&dfu_button) <= 0) {
 		button_pressed_since = -1;
 		return false;
 	}
@@ -159,6 +166,11 @@ static bool dfu_touch_requested(void)
 #endif
 
 /* ---------- Public API ---------- */
+
+bool safety_usb_powered(void)
+{
+	return nrf_power_usbregstatus_vbusdet_get(NRF_POWER);
+}
 
 void safety_enter_dfu(void)
 {

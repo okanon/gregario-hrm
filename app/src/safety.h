@@ -7,8 +7,11 @@
  * Provides three ways back to a recoverable state:
  *   - Hardware watchdog: a hung application is reset, so the bootloader
  *     runs again and its button-hold DFU entry becomes reachable.
- *   - Button hold: holding sw0 for SAFETY_DFU_HOLD_MS reboots into the UF2
- *     bootloader (only on boards that define the sw0 alias).
+ *   - Button hold: holding sw0 for SAFETY_DFU_HOLD_MS while USB power is
+ *     present reboots into the UF2 bootloader (only on boards that define
+ *     the sw0 alias). Without USB the UF2 bootloader returns to the app
+ *     within 3 s anyway, so on battery the hold is left to the app (power
+ *     off, see power.h).
  *   - USB "1200 bps touch": opening the console CDC ACM port at 1200 baud
  *     and dropping DTR reboots into the UF2 bootloader.
  *
@@ -18,6 +21,8 @@
 
 #ifndef SAFETY_H_
 #define SAFETY_H_
+
+#include <stdbool.h>
 
 /* Hardware watchdog timeout. safety_poll() must run well within this. */
 #define SAFETY_WDT_TIMEOUT_MS 4000
@@ -46,6 +51,11 @@ void safety_poll(void);
  * a static buffer; call from one thread only (the main loop).
  */
 const char *safety_wdt_status(void);
+
+/**
+ * Whether USB power (VBUS) is present.
+ */
+bool safety_usb_powered(void);
 
 /**
  * Reboot into the UF2 bootloader (mass-storage DFU mode). Does not return.
