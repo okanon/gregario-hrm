@@ -9,4 +9,5 @@ project(gregario_hrm)
 target_sources(app PRIVATE
 	src/main.c
 	src/safety.c
+	src/power.c
 )

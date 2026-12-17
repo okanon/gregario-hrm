@@ -1,0 +1,52 @@
+/*
+ * Power button: hold sw0 on battery to power off (System OFF); a press
+ * powers on again.
+ *
+ * Power off:
+ *   - only on battery (no USB power) and not within POWER_OFF_GUARD_MS of
+ *     boot; on USB power the same hold means DFU (safety.c)
+ *   - hold sw0 for POWER_OFF_HOLD_MS, then release it; the off sequence
+ *     runs on release, so that the release does not wake the chip again
+ *   - not released within POWER_OFF_RELEASE_TIMEOUT_MS, or USB plugged in
+ *     meanwhile: power off is cancelled
+ *
+ * Power on: a press of sw0 (or plugging in USB) wakes the chip from System
+ * OFF. Waking is a reset, so the bootloader runs first: a short press boots
+ * the app, a 3 s hold enters DFU.
+ *
+ * Only boards with the sw0 alias power off; elsewhere power_poll() does
+ * nothing.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef POWER_H_
+#define POWER_H_
+
+/* How long sw0 must be held on battery to request power off. */
+#define POWER_OFF_HOLD_MS 3000
+
+/* No power off within this time after boot (AGENTS.md guard). */
+#define POWER_OFF_GUARD_MS 30000
+
+/* Power off is cancelled if sw0 is not released within this time. */
+#define POWER_OFF_RELEASE_TIMEOUT_MS 10000
+
+enum power_state {
+	/* Normal operation. */
+	POWER_IDLE,
+	/* Hold detected; waiting for sw0 to be released before powering off. */
+	POWER_OFF_PENDING,
+};
+
+/**
+ * Check the power button. Call from the main loop, next to safety_poll().
+ * Never blocks. Does not return once the off sequence has started.
+ *
+ * @return POWER_OFF_PENDING while waiting for sw0 to be released, so that
+ *         the caller can show it (e.g. a solid LED); POWER_IDLE otherwise.
+ */
+enum power_state power_poll(void);
+
+#endif /* POWER_H_ */

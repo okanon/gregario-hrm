@@ -1,0 +1,208 @@
+/*
+ * Power button and System OFF. See power.h.
+ *
+ * Peripherals this firmware does not use are switched off at boot and stay
+ * off. The off sequence follows ZephCore's zephyr_poweroff.c (MIT): the
+ * power-enable GPIOs stay low and the LoRa radio in reset, because nRF52
+ * GPIO output latches persist across System OFF, then SENSE is armed on sw0
+ * so that a press wakes the chip.
+ *
+ * Verified on the X1 with the stock Meshtastic firmware (2026-12-16): the
+ * button press and plugging in USB both wake it from System OFF. Not yet
+ * verified with this firmware.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "power.h"
+#include "safety.h"
+
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/poweroff.h>
+#include <zephyr/sys/printk.h>
+
+#include <zephyr/init.h>
+
+/*
+ * Peripherals this firmware does not use, kept off from boot and through
+ * System OFF. Without this their enable pins float (no driver configures
+ * them) and the state of each rail depends on board pull resistors that the
+ * public block diagram does not show. All are inactive-low except the LoRa
+ * reset, which is held asserted.
+ *
+ * RTC power (P0.09) is a gpio-hog in the board definition; the app overlay
+ * changes it to output-low.
+ */
+#define UNUSED_GPIO(node, prop) \
+	COND_CODE_1(DT_NODE_EXISTS(node), (GPIO_DT_SPEC_GET(node, prop),), ())
+
+static const struct gpio_dt_spec unused_gpios[] = {
+	/* P1.07: barometer, haptic driver and buzzer rail. */
+	UNUSED_GPIO(DT_NODELABEL(sensor_power), enable_gpios)
+	/* P1.06: battery ADC divider (to be switched on only while measuring). */
+	UNUSED_GPIO(DT_NODELABEL(vbat_enable), enable_gpios)
+	/* P0.15: QSPI flash rail. */
+	UNUSED_GPIO(DT_NODELABEL(flash_power), enable_gpios)
+	/* GNSS: power (P1.11), RTC domain power (P1.13), reset (P0.08), sleep
+	 * (P0.30) and RTC interrupt (P0.29). Signal pins go low with the rails so
+	 * that they do not back-power the unpowered module. */
+	UNUSED_GPIO(DT_NODELABEL(gps_enable_pin), gpios)
+	UNUSED_GPIO(DT_NODELABEL(gps_vrtc_pin), gpios)
+	UNUSED_GPIO(DT_NODELABEL(gps_reset_pin), gpios)
+	UNUSED_GPIO(DT_NODELABEL(gps_sleep_pin), gpios)
+	UNUSED_GPIO(DT_NODELABEL(gps_rtcint_pin), gpios)
+};
+
+static void unused_peripherals_off(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(unused_gpios); i++) {
+		if (gpio_is_ready_dt(&unused_gpios[i])) {
+			(void)gpio_pin_configure_dt(&unused_gpios[i], GPIO_OUTPUT_INACTIVE);
+		}
+	}
+
+#if DT_NODE_EXISTS(DT_ALIAS(lora0)) && DT_NODE_HAS_PROP(DT_ALIAS(lora0), reset_gpios)
+	/*
+	 * Hold the LoRa radio in reset (reset-gpios is active low, so "active"
+	 * drives the pin low). The latch also persists across System OFF.
+	 */
+	static const struct gpio_dt_spec lora_reset =
+		GPIO_DT_SPEC_GET(DT_ALIAS(lora0), reset_gpios);
+
+	if (gpio_is_ready_dt(&lora_reset)) {
+		(void)gpio_pin_configure_dt(&lora_reset, GPIO_OUTPUT_ACTIVE);
+	}
+#endif
+}
+
+static int unused_peripherals_init(void)
+{
+	unused_peripherals_off();
+	return 0;
+}
+
+/* After safety.c (POST_KERNEL 0); GPIO drivers are ready at PRE_KERNEL_1. */
+SYS_INIT(unused_peripherals_init, POST_KERNEL, 1);
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(sw0))
+
+#include <hal/nrf_gpio.h>
+
+#define SW0_NODE  DT_ALIAS(sw0)
+#define SW0_PORT  DT_PROP(DT_GPIO_CTLR(SW0_NODE, gpios), port)
+#define SW0_PIN   DT_GPIO_PIN(SW0_NODE, gpios)
+#define SW0_FLAGS DT_GPIO_FLAGS(SW0_NODE, gpios)
+
+/* sw0 is configured as an input by safety.c (SYS_INIT); only read here. */
+static const struct gpio_dt_spec power_button = GPIO_DT_SPEC_GET(SW0_NODE, gpios);
+
+/* LEDs: output latches persist, so a lit LED would stay lit while off. */
+static const struct gpio_dt_spec led_gpios[] = {
+	UNUSED_GPIO(DT_ALIAS(led_red), gpios)
+	UNUSED_GPIO(DT_ALIAS(led_green), gpios)
+	UNUSED_GPIO(DT_ALIAS(led_blue), gpios)
+};
+
+static enum power_state state = POWER_IDLE;
+static int64_t pressed_since = -1;
+static int64_t pending_since;
+/* After a cancelled power off, wait for a release before arming again. */
+static bool wait_release;
+
+static bool button_pressed(void)
+{
+	return gpio_pin_get_dt(&power_button) > 0;
+}
+
+static void peripherals_off(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(led_gpios); i++) {
+		if (gpio_is_ready_dt(&led_gpios[i])) {
+			(void)gpio_pin_configure_dt(&led_gpios[i], GPIO_OUTPUT_INACTIVE);
+		}
+	}
+
+	/* Already off since boot; driven again in case anything changed them. */
+	unused_peripherals_off();
+}
+
+static FUNC_NORETURN void power_off(void)
+{
+	printk("power: powering off\n");
+	/* Give the console a moment to flush the message. */
+	k_msleep(50);
+
+	peripherals_off();
+
+	/*
+	 * Arm SENSE on sw0 so that a press wakes the chip. The nRF GPIO driver
+	 * does not apply the devicetree wakeup-source property, so this is done
+	 * with the HAL. sw0 is released at this point (checked by the caller);
+	 * a pressed button would assert DETECT and wake the chip at once.
+	 */
+	nrf_gpio_cfg_sense_input(NRF_GPIO_PIN_MAP(SW0_PORT, SW0_PIN),
+				 (SW0_FLAGS & GPIO_PULL_UP)   ? NRF_GPIO_PIN_PULLUP :
+				 (SW0_FLAGS & GPIO_PULL_DOWN) ? NRF_GPIO_PIN_PULLDOWN :
+								NRF_GPIO_PIN_NOPULL,
+				 (SW0_FLAGS & GPIO_ACTIVE_LOW) ? NRF_GPIO_PIN_SENSE_LOW :
+								 NRF_GPIO_PIN_SENSE_HIGH);
+
+	/* Waking from System OFF is a reset; the watchdog does not run. */
+	sys_poweroff();
+}
+
+enum power_state power_poll(void)
+{
+	int64_t now = k_uptime_get();
+	bool pressed = button_pressed();
+
+	switch (state) {
+	case POWER_IDLE:
+		if (!pressed) {
+			pressed_since = -1;
+			wait_release = false;
+			break;
+		}
+		/* On USB power the hold belongs to the DFU request (safety.c). */
+		if (wait_release || safety_usb_powered() || now < POWER_OFF_GUARD_MS) {
+			pressed_since = -1;
+			break;
+		}
+		if (pressed_since < 0) {
+			pressed_since = now;
+		}
+		if (now - pressed_since >= POWER_OFF_HOLD_MS) {
+			printk("power: release the button to power off\n");
+			state = POWER_OFF_PENDING;
+			pending_since = now;
+		}
+		break;
+
+	case POWER_OFF_PENDING:
+		if (safety_usb_powered() || now - pending_since >= POWER_OFF_RELEASE_TIMEOUT_MS) {
+			printk("power: power off cancelled\n");
+			state = POWER_IDLE;
+			pressed_since = -1;
+			wait_release = pressed;
+			break;
+		}
+		if (!pressed) {
+			power_off();
+		}
+		break;
+	}
+
+	return state;
+}
+
+#else /* !sw0 */
+
+enum power_state power_poll(void)
+{
+	return POWER_IDLE;
+}
+
+#endif /* sw0 */
