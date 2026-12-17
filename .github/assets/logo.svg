@@ -18,21 +18,21 @@
     </mask>
   </defs>
   <g transform="scale(1.06)">
-  <polyline points="822,985 952,985 995,862 1041,1092 1086,985 1361.5,985"
-            fill="none" class="pulse" stroke-width="57"
-            stroke-linejoin="round" stroke-linecap="butt"/>
-  <line x1="1360.5" y1="985" x2="1361.5" y2="985" class="pulse" stroke-width="57" stroke-linecap="round"/>
-  <path mask="url(#gap)" fill="none" class="heart" stroke-width="92" stroke-linejoin="miter" stroke-miterlimit="10"
-        d="M883 712
+    <path mask="url(#gap)" fill="none" class="heart" stroke-width="92" stroke-linejoin="miter" stroke-miterlimit="10"
+          d="M883 712
            C830 640 770 603 688 603
            C560 603 468 700 468 825
-           C468 1060 720 1240 913 1362
-           C1080 1255 1297 1090 1297 860
-           C1297 710 1200 603 1078 603
-           C990 603 930 650 883 712 Z"/>
-  <g fill="none" class="wave" stroke-width="57" stroke-linecap="round">
-    <path d="M1423.1 916.6 A92 92 0 0 1 1423.1 1053.4"/>
-    <path d="M1484.6 848.3 A184 184 0 0 1 1484.6 1121.7"/>
-  </g>
+           C468 1060 720 1240 883 1362
+           C1046 1240 1298 1060 1298 825
+           C1298 700 1206 603 1078 603
+           C996 603 936 640 883 712 Z"/>
+    <polyline points="822,985 952,985 995,862 1041,1092 1086,985 1361.5,985"
+              fill="none" class="pulse" stroke-width="57"
+              stroke-linejoin="round" stroke-linecap="butt"/>
+    <line x1="1360.5" y1="985" x2="1361.5" y2="985" class="pulse" stroke-width="57" stroke-linecap="round"/>
+    <g fill="none" class="wave" stroke-width="57" stroke-linecap="round">
+      <path d="M1423.1 916.6 A92 92 0 0 1 1423.1 1053.4"/>
+      <path d="M1484.6 848.3 A184 184 0 0 1 1484.6 1121.7"/>
+    </g>
   </g>
 </svg>
