@@ -1,9 +1,9 @@
 /*
- * App-specific aliases for SenseCAP MeshTracker X1.
+ * App-specific settings for SenseCAP MeshTracker X1.
  *
- * Only aliases are added here; no pin or peripheral configuration changes.
- * The board's own led0/led1 aliases are green/red, so the app must not rely
- * on them.
+ * Adds the app LED aliases, keeps REG0 in LDO mode and keeps unused
+ * peripherals off (see also src/power.c). The board's own led0/led1 aliases
+ * are green/red, so the app must not rely on them.
  *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0
@@ -14,5 +14,37 @@
 		led-red = &led_red;     /* P0.03, active high */
 		led-green = &led_green; /* P0.24, active high */
 		led-blue = &led_blue;   /* P0.28, active high (colour unverified on hardware) */
+	};
+};
+
+/*
+ * Keep the high-voltage regulator stage (REG0) in LDO mode.
+ *
+ * The board definition (ported from ZephCore) enables the REG0 DC/DC
+ * converter. Neither the Meshtastic nor the MeshCore X1 firmware does, and
+ * the schematic is not public, so it is unverified whether the X1 is in
+ * high-voltage mode with an inductor on DCCH. LDO mode works on any
+ * hardware and only costs some efficiency. REG1 stays in DC/DC mode, which
+ * MeshCore also uses on the X1.
+ */
+&reg0 {
+	status = "disabled";
+};
+
+/*
+ * Unused peripherals stay off.
+ *
+ * The GNSS UART would drive TX (P0.13) high into the unpowered GNSS module;
+ * the app does not use GNSS.
+ */
+&uart0 {
+	status = "disabled";
+};
+
+/* RTC power switch (P0.09): the app does not use the RTC. */
+&gpio0 {
+	rtc-power-on {
+		/delete-property/ output-high;
+		output-low;
 	};
 };
