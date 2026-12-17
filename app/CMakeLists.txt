@@ -10,4 +10,5 @@ target_sources(app PRIVATE
 	src/main.c
 	src/safety.c
 	src/power.c
+	src/buzzer.c
 )

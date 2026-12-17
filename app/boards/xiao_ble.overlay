@@ -1,7 +1,7 @@
 /*
- * App-specific aliases for Seeed XIAO nRF52840.
+ * App-specific settings for Seeed XIAO nRF52840.
  *
- * Only aliases are added here; no pin or peripheral configuration changes.
+ * Adds the app LED aliases and disables pwm0, which the app does not use.
  *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0
@@ -13,4 +13,14 @@
 		led-green = &led1; /* P0.30, active low */
 		led-blue = &led2;  /* P0.06, active low */
 	};
+};
+
+/*
+ * The app enables the PWM driver for the X1 buzzer. On the XIAO, pwm0 drives
+ * P0.17, which is believed to be the charger status line (unverified), so
+ * keep the driver off it: the app must not drive pins that another chip
+ * drives (AGENTS.md).
+ */
+&pwm0 {
+	status = "disabled";
 };

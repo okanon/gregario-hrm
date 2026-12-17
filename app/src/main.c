@@ -20,6 +20,7 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
+#include "buzzer.h"
 #include "power.h"
 #include "safety.h"
 
@@ -93,6 +94,7 @@ int main(void)
 	bool lit = false;
 
 	leds_init();
+	buzzer_power_on();
 
 	printk("gregario-hrm bring-up on %s\n", CONFIG_BOARD_TARGET);
 

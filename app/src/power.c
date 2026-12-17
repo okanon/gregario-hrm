@@ -15,6 +15,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "buzzer.h"
 #include "power.h"
 #include "safety.h"
 
@@ -40,7 +41,8 @@
 	COND_CODE_1(DT_NODE_EXISTS(node), (GPIO_DT_SPEC_GET(node, prop),), ())
 
 static const struct gpio_dt_spec unused_gpios[] = {
-	/* P1.07: barometer, haptic driver and buzzer rail. */
+	/* P1.07: barometer, haptic driver and buzzer rail. buzzer.c switches it
+	 * on only while a tone plays. */
 	UNUSED_GPIO(DT_NODELABEL(sensor_power), enable_gpios)
 	/* P1.06: battery ADC divider (to be switched on only while measuring). */
 	UNUSED_GPIO(DT_NODELABEL(vbat_enable), enable_gpios)
@@ -132,8 +134,9 @@ static void peripherals_off(void)
 static FUNC_NORETURN void power_off(void)
 {
 	printk("power: powering off\n");
-	/* Give the console a moment to flush the message. */
-	k_msleep(50);
+
+	/* Before the rails go off: the buzzer runs from the sensor rail. */
+	buzzer_power_off();
 
 	peripherals_off();
 
