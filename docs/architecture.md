@@ -296,7 +296,7 @@ flowchart TD
 ```mermaid
 stateDiagram-v2
     [*] --> Running: power on
-    Running --> SystemOff: battery only, 30 s after start, button held 3 s and released
+    Running --> SystemOff: battery only, 10 s after start, button held 3 s and released
     Running --> SystemOff: auto power off / low battery (planned)
     SystemOff --> Running: button press / USB plug-in
     Running --> DFU: USB powered and button 3 s, or 1200 bps touch

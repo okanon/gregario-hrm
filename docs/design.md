@@ -347,7 +347,7 @@ sequenceDiagram
     participant B as Bike computer
     participant P as Phone
 
-    R->>H: Hold button 3 s (battery only, 30 s after start)
+    R->>H: Hold button 3 s (battery only, 10 s after start)
     Note over H: Red LED, wait for release
     R->>H: Release
     H->>B: Disconnect
