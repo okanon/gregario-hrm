@@ -133,6 +133,10 @@ static struct bt_conn *up_conn;
 static bt_addr_le_t up_addr;
 /* A disconnect of up_conn was requested; ignore its other events. */
 static bool up_closing;
+/* The last upstream link failure (lost before subscribing). A peer is
+ * skipped only when it fails twice in a row. */
+static bt_addr_le_t link_fail_addr;
+static bool link_fail_pending;
 
 /* Send slot: one item taken out of fwd_q (detailed design section 6). */
 static struct fwd_item slot;
@@ -143,6 +147,7 @@ static bool first_fwd_logged;
 
 static void up_conn_gone(struct bt_conn *conn, uint8_t reason);
 static void up_close(void);
+static void up_link_failed(const char *when, uint8_t err);
 static void evt_work_handler(struct k_work *work);
 static void init_work_handler(struct k_work *work);
 static void subscribe_timeout_handler(struct k_work *work);
@@ -549,9 +554,44 @@ static void up_close(void)
 	up_closing = true;
 	err = bt_conn_disconnect(up_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	if (err) {
-		/* For example -ENOTCONN: already gone, no callback follows. */
-		LOG_WRN("upstream disconnect returned %d", err);
+		/* -ENOTCONN: already gone, no callback follows. */
+		if (err == -ENOTCONN) {
+			LOG_DBG("upstream already disconnected");
+		} else {
+			LOG_WRN("upstream disconnect returned %d", err);
+		}
 		up_conn_gone(up_conn, 0);
+	}
+}
+
+static bool up_link_alive(void)
+{
+	struct bt_conn_info info;
+
+	return up_conn != NULL && bt_conn_get_info(up_conn, &info) == 0 &&
+	       info.state == BT_CONN_STATE_CONNECTED;
+}
+
+/*
+ * The link failed before the subscription (not established, or lost
+ * during discovery or subscription). Often a radio problem, not the
+ * peer's fault: skip the peer only if it also failed the time before, so
+ * a peer that never works is not retried in a tight loop.
+ */
+static void up_link_failed(const char *when, uint8_t err)
+{
+	char addr[BT_ADDR_LE_STR_LEN];
+
+	bt_addr_le_to_str(&up_addr, addr, sizeof(addr));
+	if (link_fail_pending && bt_addr_le_eq(&link_fail_addr, &up_addr)) {
+		LOG_WRN("upstream %s link failed again %s (err 0x%02x), skipped for %d s", addr,
+		        when, err, CONFIG_APP_UP_SKIP_MS / 1000);
+		upstream_skip_add(&up_addr);
+		link_fail_pending = false;
+	} else {
+		LOG_WRN("upstream %s link failed %s (err 0x%02x), retrying", addr, when, err);
+		bt_addr_le_copy(&link_fail_addr, &up_addr);
+		link_fail_pending = true;
 	}
 }
 
@@ -577,6 +617,12 @@ static void up_conn_gone(struct bt_conn *conn, uint8_t reason)
 	}
 
 	LOG_INF("upstream gone (reason 0x%02x)", reason);
+
+	/* Lost by itself before the subscription: count it as a link
+	 * failure, whichever of the events came first. */
+	if (!up_closing && relay_state_get() == RELAY_CONNECTING) {
+		up_link_failed("before subscribing", reason);
+	}
 
 	bt_conn_unref(up_conn);
 	up_conn = NULL;
@@ -646,12 +692,9 @@ static void on_up_connected(struct bt_conn *conn, uint8_t err)
 	}
 
 	if (err) {
-		/* Failed, or cancelled before it was established. Skip the peer
-		 * unless the cancel was ours (then it was skipped already). */
-		if (!up_closing) {
-			LOG_WRN("upstream connection failed (err 0x%02x)", err);
-			upstream_skip_add(&up_addr);
-		}
+		/* Failed (for example 0x3E, not established), or cancelled
+		 * before it was established. up_conn_gone() counts a failure
+		 * that was not our own cancel. */
 		up_conn_gone(conn, err);
 		return;
 	}
@@ -669,6 +712,14 @@ static void on_up_connected(struct bt_conn *conn, uint8_t err)
 static void on_up_discovered(struct bt_conn *conn, int err, const struct upstream_hrs *hrs)
 {
 	if (conn != up_conn || up_closing) {
+		return;
+	}
+
+	/* A link lost during discovery also ends it, reported as "not
+	 * found" or as an error: that is not the peer lacking HRS. */
+	if (!up_link_alive()) {
+		up_link_failed("during discovery", 0);
+		up_close();
 		return;
 	}
 
@@ -698,12 +749,18 @@ static void on_up_subscribed(struct bt_conn *conn, int err)
 		return;
 	}
 
+	if (err && !up_link_alive()) {
+		up_link_failed("during subscription", err);
+		up_close();
+		return;
+	}
 	if (err) {
 		LOG_WRN("subscription err 0x%02x", err);
 		up_fail("subscription");
 		return;
 	}
 
+	link_fail_pending = false;
 	(void)k_work_cancel_delayable(&connect_timeout_work);
 	LOG_INF("subscribed to upstream 0x2A37");
 	enter_relaying();
