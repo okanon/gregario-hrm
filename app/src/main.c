@@ -11,6 +11,9 @@
  * SYS_INIT before main() runs, because boards such as the MeshTracker X1
  * have no reset button and cannot otherwise get back into DFU mode.
  *
+ * Bluetooth runs on its own work queue (relay.h); the main loop never waits
+ * for it, so the watchdog feed and DFU detection keep running.
+ *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -22,6 +25,7 @@
 
 #include "buzzer.h"
 #include "power.h"
+#include "relay.h"
 #include "safety.h"
 
 #define BLINK_INTERVAL_MS 500
@@ -99,6 +103,10 @@ int main(void)
 	printk("gregario-hrm bring-up on %s, reset reason 0x%08x\n", CONFIG_BOARD_TARGET,
 	       safety_reset_reason());
 
+	if (relay_init() != 0) {
+		printk("relay: init failed\n");
+	}
+
 	while (1) {
 		/* The main loop feeds the watchdog: if it stalls, the SoC resets. */
 		safety_poll();
@@ -117,14 +125,14 @@ int main(void)
 				const struct colour *c = &colours[colour_idx];
 
 				leds_set(c->mask);
-				printk("heartbeat %u colour=%s wdt=%s\n", count++, c->name,
-				       safety_wdt_status());
+				printk("heartbeat %u colour=%s wdt=%s relay=%s\n", count++, c->name,
+				       safety_wdt_status(), relay_state_name(relay_state_get()));
 				colour_idx = (colour_idx + 1) % ARRAY_SIZE(colours);
 			} else {
 				/* Off phase. */
 				leds_set(0);
-				printk("heartbeat %u colour=off wdt=%s\n", count++,
-				       safety_wdt_status());
+				printk("heartbeat %u colour=off wdt=%s relay=%s\n", count++,
+				       safety_wdt_status(), relay_state_name(relay_state_get()));
 			}
 		}
 
