@@ -266,6 +266,7 @@ sequenceDiagram
 
 - A small array *(proposed 8 entries)* of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
 - The address of the last peer that had HRS is kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
+- Stage 2 finding (MeshTracker X1, 2026-12-18): the iPhone advertised with a new random address each time the same HR app was stopped and started again, so the last known address rarely matches. The preference is not implemented in stage 2; D-09 decides whether to drop it or use another key.
 
 ### 8.3 Connecting, discovery, subscription
 
@@ -377,24 +378,25 @@ flowchart TD
 
 ### 12.1 Zephyr and NCS options
 
-| Option                                                       | Value                     | Reason                                                                                                                                                        |
-|--------------------------------------------------------------|---------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CONFIG_BT`                                                  | y                         |                                                                                                                                                               |
-| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                         | Downstream and upstream                                                                                                                                       |
-| `CONFIG_BT_GATT_CLIENT`                                      | y                         | Upstream subscription                                                                                                                                         |
-| `CONFIG_BT_GATT_DM`                                          | y                         | Upstream discovery (NCS)                                                                                                                                      |
-| `CONFIG_BT_MAX_CONN`                                         | 2                         |                                                                                                                                                               |
-| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`         | Format open (OI-01)                                                                                                                                           |
-| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor | Value checked against Assigned Numbers when implemented                                                                                                       |
-| `CONFIG_BT_SMP`                                              | n                         | Required to cap the MTU at 23 (C-04)                                                                                                                          |
-| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                          |
-| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                   |
-| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                          |
-| `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                        |
-| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`) |
-| `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                    |
-| `CONFIG_LOG_MODE_DEFERRED`                                   | y, when moving to `LOG_*` | Logging never waits in the caller                                                                                                                             |
-| `CONFIG_THREAD_ANALYZER`                                     | y in development builds   | Stack sizing                                                                                                                                                  |
+| Option                                                       | Value                     | Reason                                                                                                                                                             |
+|--------------------------------------------------------------|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CONFIG_BT`                                                  | y                         |                                                                                                                                                                    |
+| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                         | Downstream and upstream                                                                                                                                            |
+| `CONFIG_BT_GATT_CLIENT`                                      | y                         | Upstream subscription                                                                                                                                              |
+| `CONFIG_BT_GATT_DM`                                          | y                         | Upstream discovery (NCS)                                                                                                                                           |
+| `CONFIG_BT_MAX_CONN`                                         | 2                         |                                                                                                                                                                    |
+| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`         | Format open (OI-01)                                                                                                                                                |
+| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor | Value checked against Assigned Numbers when implemented                                                                                                            |
+| `CONFIG_BT_SMP`                                              | n                         | Required to cap the MTU at 23 (C-04)                                                                                                                               |
+| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                               |
+| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                        |
+| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                               |
+| `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                             |
+| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)      |
+| `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                         |
+| `CONFIG_LOG`, `CONFIG_LOG_MODE_DEFERRED`                     | y                         | All modules log with `LOG_*`, never `printk()`. Logging never waits in the caller; the log thread writes to the console and drops messages when its buffer is full |
+| `CONFIG_APP_LOG_LEVEL`                                       | 3 (info)                  | Log level of the application modules (`app/Kconfig`)                                                                                                               |
+| `CONFIG_THREAD_ANALYZER`                                     | y in development builds   | Stack sizing                                                                                                                                                       |
 
 - With SMP enabled, Zephyr 4.4.2 raises the minimum of `CONFIG_BT_L2CAP_TX_MTU` to 65 and of `CONFIG_BT_BUF_ACL_RX_SIZE` to 69 (`subsys/bluetooth/host/Kconfig.l2cap`, `common/Kconfig`). Bonding later would therefore end the fixed MTU (OI-04).
 - The CDC ACM UART has no `hw-flow-control`. Zephyr 4.4.2 then drops output when the buffer is full instead of waiting (`subsys/usb/device_next/class/usbd_cdc_acm.c`, `cdc_acm_poll_out()`). **Do not enable `hw-flow-control`**: output would wait in 1 ms steps and stall the main loop and `relay_wq` while USB is unplugged.
@@ -465,7 +467,7 @@ At every stage:
 |------|----------------------------------------------------------------------------------------------------------------|
 | D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                        |
 | D-08 | Transmit power: `CONFIG_BT_CTLR_TX_PWR_*` is expected to be enough (12.1); confirm on hardware in stage 1 or 2 |
-| D-09 | Preference rule for the last known upstream address (8.2)                                                      |
+| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts    |
 | D-10 | Battery measurement details: sample count, interval, invalid limits (11.5)                                     |
 | D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                           |
 | D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                          |

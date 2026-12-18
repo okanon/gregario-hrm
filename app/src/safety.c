@@ -16,11 +16,14 @@
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
 
 #include <hal/nrf_power.h>
 #include <hal/nrf_wdt.h>
+
+LOG_MODULE_REGISTER(safety, CONFIG_APP_LOG_LEVEL);
 
 /*
  * GPREGRET value understood by the Adafruit nRF52 UF2 bootloader (and its
@@ -107,7 +110,7 @@ static void button_init(void)
 {
 	if (!gpio_is_ready_dt(&dfu_button) ||
 	    gpio_pin_configure_dt(&dfu_button, GPIO_INPUT) < 0) {
-		printk("safety: sw0 unavailable, button DFU entry disabled\n");
+		LOG_WRN("sw0 unavailable, button DFU entry disabled");
 	}
 }
 
@@ -174,7 +177,7 @@ bool safety_usb_powered(void)
 
 void safety_enter_dfu(void)
 {
-	printk("safety: rebooting into UF2 bootloader\n");
+	LOG_INF("rebooting into UF2 bootloader");
 	/* Give the console a moment to flush the message. */
 	k_msleep(50);
 
@@ -212,7 +215,7 @@ static int safety_sys_init(void)
 	ret = watchdog_init();
 	wdt_init_err = ret;
 	if (ret < 0) {
-		printk("safety: watchdog init failed (%d)\n", ret);
+		LOG_ERR("watchdog init failed (%d)", ret);
 	}
 
 #if HAS_DFU_BUTTON

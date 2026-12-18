@@ -10,6 +10,11 @@ source "Kconfig.zephyr"
 
 menu "Gregar.io HRM"
 
+# CONFIG_APP_LOG_LEVEL: log level of every application module.
+module = APP
+module-str = gregario-hrm
+source "subsys/logging/Kconfig.template.log_config"
+
 config APP_RELAY_WQ_STACK_SIZE
 	int "Stack size of the relay work queue"
 	default 2048
@@ -42,6 +47,63 @@ config APP_DOWN_SUBSCRIBE_TIMEOUT_MS
 	  A bike computer that connects but does not enable heart rate
 	  notifications within this time is disconnected, so a stray scanner
 	  app cannot block the device.
+
+config APP_UP_CONN_INTERVAL_MIN_MS
+	int "Upstream connection interval, minimum (ms)"
+	default 50
+	range 8 4000
+
+config APP_UP_CONN_INTERVAL_MAX_MS
+	int "Upstream connection interval, maximum (ms)"
+	default 100
+	range 8 4000
+
+config APP_UP_SUPERVISION_TIMEOUT_MS
+	int "Upstream supervision timeout (ms)"
+	default 4000
+	range 100 32000
+
+config APP_UP_RSSI_MIN_DBM
+	int "Candidate signal threshold (dBm)"
+	default -65
+	range -127 20
+	help
+	  Advertisements weaker than this are not upstream candidates, so the
+	  rider's own phone is preferred over phones nearby.
+
+config APP_UP_CONNECT_TIMEOUT_MS
+	int "Connecting timeout (ms)"
+	default 10000
+	help
+	  Connecting, HRS discovery and the 0x2A37 subscription must finish
+	  within this time; otherwise the candidate is skipped.
+
+config APP_UP_SKIP_MS
+	int "Skip time for a failed candidate (ms)"
+	default 60000
+
+config APP_SCAN_INTERVAL_MS
+	int "Scan interval (ms)"
+	default 100
+	range 3 10240
+	help
+	  Initial value, to be tuned outdoors (design D-01).
+
+config APP_SCAN_WINDOW_MS
+	int "Scan window (ms)"
+	default 50
+	range 3 10240
+	help
+	  Initial value, to be tuned outdoors (design D-01). Must not be
+	  larger than the scan interval.
+
+config APP_FWD_QUEUE_LEN
+	int "Forwarding queue size"
+	default 8
+	range 1 64
+	help
+	  Upstream notifications waiting for the relay work queue. When full,
+	  the oldest is dropped.
 
 config APP_TEST_HRM
 	bool "Send a test heart rate measurement every second"
