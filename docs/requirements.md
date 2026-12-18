@@ -10,7 +10,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay is not implemented yet. The current firmware is a bring-up app (blinky, safety net, power button, buzzer).
+Status: draft, 2026-12-18. The relay is implemented (version 0.1.0); the user interface and battery handling are not.
 
 Conventions:
 

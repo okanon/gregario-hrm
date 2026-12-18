@@ -1,11 +1,10 @@
 /*
- * Minimal bring-up application.
+ * Gregar.io HRM: relays heart rate from a phone app to a bike computer
+ * (docs/design.md). main() starts the relay and runs the main loop.
  *
- * Blinks the RGB LED, using a different colour on every blink (all seven
- * on/off combinations of red, green and blue), and prints a heartbeat line
- * to the console so that a new board definition can be checked for build
- * and basic operation (including that each LED channel has the expected
- * colour).
+ * Until the UI (ui.c) exists, the RGB LED steps through all seven on/off
+ * combinations of red, green and blue, and a heartbeat line goes to the
+ * console, so that the board and each LED channel can still be checked.
  *
  * The safety net (watchdog, reboot into the bootloader) is armed from
  * SYS_INIT before main() runs, because boards such as the MeshTracker X1
@@ -18,6 +17,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <app_version.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/logging/log.h>
@@ -108,8 +108,8 @@ int main(void)
 	leds_init();
 	buzzer_power_on();
 
-	LOG_INF("gregario-hrm bring-up on %s, reset reason 0x%08x", CONFIG_BOARD_TARGET,
-	        safety_reset_reason());
+	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
+	        CONFIG_BOARD_TARGET, safety_reset_reason());
 
 	if (relay_init() != 0) {
 		LOG_ERR("relay init failed");
