@@ -10,7 +10,7 @@ This document describes how the firmware is built inside: source files and inter
 | Detailed design (this document) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. Stages 1–3 of section 14 are implemented: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream` and `downstream` describe existing code. Parts marked *(planned)* belong to stages 4–6 (button, UI, relay session sounds, diagnostics module, battery, Bluetooth shutdown at power off); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-19. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds and the melody file: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button` and `ui` describe existing code. Parts marked *(planned)* belong to the rest of stages 4–6 (diagnostics module, auto power off, Bluetooth shutdown at power off, battery); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -24,13 +24,14 @@ app/
     ├── main.c              Main loop
     ├── safety.c/h          Watchdog, DFU entry, reset cause          (exists)
     ├── power.c/h           Power button, System OFF, parts off       (exists)
-    ├── buzzer.c/h          Tones                                     (exists)
+    ├── buzzer.c/h          Tones, background player                  (exists)
+    ├── melodies/           Power on and off melodies, note names     (exists)
     ├── relay.c/h           State machine, forwarding queue, relay_wq (exists)
     ├── upstream.c/h        Scan, connect, discovery, subscription    (exists)
     ├── downstream.c/h      Advertising, HRS service, notify          (exists)
     ├── log_format.c        Log lines with aligned module names       (exists)
-    ├── button.c/h          Click counting                            (planned)
-    ├── ui.c/h              LED patterns, sound requests, mute        (planned)
+    ├── button.c/h          Click counting                            (exists)
+    ├── ui.c/h              LED patterns, sound requests, mute        (exists)
     ├── diag.c/h            Counters, periodic log                    (planned)
     └── battery.c/h         Battery measurement                       (planned)
 ```
@@ -65,38 +66,40 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `downstream` | `int downstream_init(void)`, `downstream_adv_start(bool fast)`, `downstream_adv_stop(void)` | `relay_wq`                         | HRS attribute lookup, advertising                                                            |
 | `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                     |
 | `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                         |
+| `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of notifications sent (LED flash)                         |
+| `button`     | `void button_init(void)`, `button_poll(void)`                                               | `main()`; main loop                | Click counting from `sw0` (20 ms timer); the action runs in `button_poll()`                  |
+| `ui`         | `void ui_init(void)`, `ui_update(enum relay_state, enum power_state)`                       | `main()`; main loop                | LED pattern for the state                                                                    |
+| `ui`         | `void ui_feedback(uint8_t count)`, `bool ui_mute_toggle(void)`, `bool ui_muted(void)`       | `button`                           | Button feedback (blue blinks), mute                                                          |
+| `ui`         | `void ui_sound(enum ui_sound)`                                                              | Any thread                         | Request an event sound; mute applied here                                                    |
+| `buzzer`     | `void buzzer_request(tones, count, prio)`                                                   | `ui`                               | Play tones in the background on the system work queue; priority applied here                 |
 
 Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
 
-### 2.2 Planned *(proposed, stages 4–6)*
+### 2.2 Planned *(proposed, rest of stages 4–6)*
 
-| Module    | Function                                             | Called from                    | Purpose                                                                                                               |
-|-----------|------------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `relay`   | `void relay_rescan(void)`                            | `button`                       | Post a manual rescan event                                                                                            |
-| `relay`   | `int relay_shutdown(k_timeout_t timeout)`            | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
-| `button`  | `void button_poll(void)`                             | Main loop                      | Click counting from `sw0`                                                                                             |
-| `ui`      | `void ui_update(enum relay_state, enum power_state)` | Main loop                      | LED pattern                                                                                                           |
-| `ui`      | `void ui_sound(enum ui_sound)`                       | Any thread                     | Request a sound; priority and mute applied here                                                                       |
-| `diag`    | `void diag_count(enum diag_counter, int detail)`     | Any thread                     | Atomic counters (today kept in `relay.c` and logged every 60 s)                                                       |
-| `battery` | `int battery_measure_mv(void)`                       | `battery`'s own delayable work | One measurement                                                                                                       |
-| `power`   | `void power_request_off(enum power_off_reason)`      | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
+| Module    | Function                                         | Called from                    | Purpose                                                                                                               |
+|-----------|--------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `relay`   | `int relay_shutdown(k_timeout_t timeout)`        | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
+| `diag`    | `void diag_count(enum diag_counter, int detail)` | Any thread                     | Atomic counters (today kept in `relay.c` and logged every 60 s)                                                       |
+| `battery` | `int battery_measure_mv(void)`                   | `battery`'s own delayable work | One measurement                                                                                                       |
+| `power`   | `void power_request_off(enum power_off_reason)`  | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
 
 Rules:
 
-- Only `ui` drives the LEDs and requests sounds. `buzzer_power_on()` and `buzzer_power_off()` are later called through `ui`.
+- Only `ui` drives the LEDs (`power.c` switches them off just before System OFF) and requests event sounds. The power on and power off melodies are played directly by `main()` and `power.c`.
 - Only `relay` changes the relay state. `upstream` and `downstream` report, they do not decide.
 - No module checks the board. Missing capabilities compile to empty functions.
 
 ## 3. Threads
 
-| Thread                             | Priority                                | Kind        | Runs                                                                                 |
-|------------------------------------|-----------------------------------------|-------------|--------------------------------------------------------------------------------------|
-| Bluetooth RX and other NCS threads | NCS defaults                            | Cooperative | Bluetooth callbacks                                                                  |
-| System work queue                  | −1 (`CONFIG_SYSTEM_WORKQUEUE_PRIORITY`) | Cooperative | NCS and USB internal work only                                                       |
-| Main thread                        | 0 (`CONFIG_MAIN_THREAD_PRIORITY`)       | Preemptive  | `safety_poll()`, `power_poll()` every 100 ms; `button_poll()`, `ui_update()` planned |
-| `relay_wq`                         | 5 (`K_PRIO_PREEMPT(5)`)                 | Preemptive  | Relay state machine, scanning, connecting, discovery, sending, all relay timers      |
-| `gatt_dm` work queue (NCS)         | 10 (`CONFIG_BT_GATT_DM_WORKQ_PRIO`)     | Preemptive  | Discovery steps of `gatt_dm`; own queue, stack 1024 (`CONFIG_BT_GATT_DM_WORKQ_OWN`)  |
-| Timer ISR                          | —                                       | Interrupt   | Buzzer guard timer (`k_timer`)                                                       |
+| Thread                             | Priority                                | Kind        | Runs                                                                                |
+|------------------------------------|-----------------------------------------|-------------|-------------------------------------------------------------------------------------|
+| Bluetooth RX and other NCS threads | NCS defaults                            | Cooperative | Bluetooth callbacks                                                                 |
+| System work queue                  | −1 (`CONFIG_SYSTEM_WORKQUEUE_PRIORITY`) | Cooperative | NCS and USB internal work; background buzzer player (short steps, never waits)      |
+| Main thread                        | 0 (`CONFIG_MAIN_THREAD_PRIORITY`)       | Preemptive  | `safety_poll()`, `power_poll()`, `button_poll()`, `ui_update()` every 100 ms        |
+| `relay_wq`                         | 5 (`K_PRIO_PREEMPT(5)`)                 | Preemptive  | Relay state machine, scanning, connecting, discovery, sending, all relay timers     |
+| `gatt_dm` work queue (NCS)         | 10 (`CONFIG_BT_GATT_DM_WORKQ_PRIO`)     | Preemptive  | Discovery steps of `gatt_dm`; own queue, stack 1024 (`CONFIG_BT_GATT_DM_WORKQ_OWN`) |
+| Timer ISR                          | —                                       | Interrupt   | Buzzer guard, button sampling (20 ms), LED flash end and feedback steps (`k_timer`) |
 
 Priority values are the defaults in the current `.config` (2026-12-17).
 
@@ -118,7 +121,7 @@ sequenceDiagram
     Q->>Q: handle event, change state
     Q->>Q: bt_conn_unref() when done
     M->>Q: relay_state_get() (atomic read)
-    M->>Q: relay_rescan() (event, planned)
+    M->>Q: relay_rescan() (event)
 ```
 
 - Bluetooth callbacks only copy data into an event and post it. They never send, wait, or touch relay state.
@@ -142,7 +145,7 @@ Event types (`enum relay_evt_type` in `relay.h`):
 | `RELAY_EVT_UP_SUBSCRIBED`     | `upstream`        | `bt_conn *`, error                                         |
 | `RELAY_EVT_CP_WRITE`          | `downstream`      | value                                                      |
 | `RELAY_EVT_CP_WRITE_DONE`     | `upstream`        | error (for the log)                                        |
-| Rescan *(planned)*            | `button`          | —                                                          |
+| `RELAY_EVT_RESCAN`            | `button`          | —                                                          |
 | Shutdown *(planned)*          | `power`           | —                                                          |
 | Timer expiries                | `relay_wq` itself | —                                                          |
 
@@ -229,7 +232,7 @@ flowchart TD
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
 - **Flush**: on any disconnect, `relay_wq` purges `fwd_q`, clears the slot and cancels the 20 ms retry work. A retry left pending would otherwise run on the next connection.
 - **No-signal time**: each upstream notification stores `k_uptime_get()` in an atomic `last_rx`. On entering `RELAYING` (from `CONNECTING` or `HOLDING`), `relay_wq` sets `last_rx` to the current time, so the 1 s check cannot fall into `NO_SIGNAL` at once.
-- **Relay session** *(planned, stage 4)* ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream) and `lost_warnings` (0, 1 or 2). The same 1 s check work runs while downstream is connected, in every state:
+- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream) and `lost_warnings` (0, 1 or 2). The same 1 s check work runs while downstream is connected, in every state:
     - first successful send with `session_active == false`: set it, request "relay started";
     - successful send with `lost_warnings > 0`: request "heart rate back", reset `lost_warnings`;
     - `session_active` and `now − last_sent` ≥ 30 s with `lost_warnings == 0`, or ≥ 90 s with `lost_warnings == 1`: request "heart rate lost", increment `lost_warnings`;
@@ -329,7 +332,7 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 | Diagnostics output           | 60 s period | Start                             | —                                                                  |
 | Liveness mark *(open, D-07)* | 1 s period  | `relay_wq` started                | —                                                                  |
 
-- The relay check covers the no-signal state, and later the heart rate sounds (section 6, planned).
+- The relay check covers the no-signal state and the heart rate lost sound (section 6).
 - Auto power off *(planned)* is not a relay timer: `power_poll()` measures it on the main thread (11.4).
 - The buzzer guard is a `k_timer` (interrupt context), not a work item, so it works even if all threads are stuck (section 11.3).
 
@@ -338,13 +341,13 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 ### 11.1 Main loop
 
 ```c
-/* Sketch, not final code. Today: safety_poll(), power_poll() and the heartbeat log. */
+/* As in main.c, without the heartbeat log. */
 for (;;) {
     safety_poll();                      /* watchdog feed, DFU requests */
     enum power_state ps = power_poll(); /* may not return */
     button_poll();
     ui_update(relay_state_get(), ps);
-    k_sleep(K_MSEC(SAFETY_POLL_INTERVAL_MS));
+    k_msleep(SAFETY_POLL_INTERVAL_MS);
 }
 ```
 
@@ -357,14 +360,17 @@ Today the feed proves only that the main loop runs. If `relay_wq` hangs, the mai
 
 Proposal: a 1 s delayable work on `relay_wq` stores `k_uptime_get()` in an atomic "alive" mark. `safety_poll()` stops feeding when the mark is older than 3 s. The check is enabled only after `relay_wq` has started. This changes `safety.c` and is agreed before implementation.
 
-### 11.3 Buzzer (existing)
+### 11.3 Buzzer
 
 - Power: `sensor_power` (P1.07 on the X1) is switched on only while a tone plays, with the board's `startup-delay-us` (5 ms) before the first tone.
 - Each tone sets the PWM to 50 % duty; rests and the end set the pulse width to 0, which the nRF PWM driver turns into a low pin (`drivers/pwm/pwm_nrfx.c`), so no DC flows through the buzzer. The end order is "pulse width 0, then rail off".
 - Guard: a `k_timer` restarted with 1 s for every tone stops the PWM and switches the rail off if the playing code never gets there. Stopping the PWM is safe in interrupt context.
 - No power on tone when `safety_reset_reason()` shows a watchdog reset, software reset or CPU lockup.
-- *(Planned)* Non-blocking sounds for relay events step through tones with a `k_work_delayable`. `ui` applies priority (low battery > heart rate lost > relay started > heart rate back > mute turned off > click) and mute.
-- *(Planned)* `buzzer_power_off()` and the blocking low battery sound used at cut-off first cancel the non-blocking playback (cancel the work, pulse width 0) and wait for it to stop, so the PWM and `sensor_power` have one owner at a time.
+- Every tone, blocking or not, starts through `tone_start()`: duty 50 %, length cut to 1 s, guard restarted. Frequencies outside 100 Hz–10 kHz play as silence.
+- Event sounds (`buzzer_request()`) play in the background: a work item on the system work queue takes the request, a delayable work item steps through the tones. Both run on the same queue, so the player state has one user; only the pending request is shared (spinlock). A request with a higher priority than the sound playing replaces it, a lower one is dropped. `ui` gives the priority (heart rate lost > relay started > heart rate back > mute turned off > click; low battery comes with stage 6) and applies mute.
+- `buzzer_power_off()` first stops the player for good (`k_work_cancel_sync()`, `k_work_cancel_delayable_sync()`, pulse width 0, rail off), so the PWM and `sensor_power` have one owner at a time. The blocking low battery sound at cut-off *(planned)* does the same.
+- The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/melodies/default.h`; see [melodies](melodies.md)). They block the main thread, and the power on melody plays before the first watchdog feed, so each is cut at 2 s whatever the file contains.
+- `K_MSEC()` and `MIN()` evaluate their argument more than once: never pass them a call with side effects such as `tone_start()`.
 
 ### 11.4 Power off (existing, with the planned BLE step)
 
@@ -445,13 +451,14 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 | `CONFIG_APP_ADV_FAST_MS`, `_SLOW_MS`                       | Advertising intervals            |
 | `CONFIG_APP_ADV_FAST_PERIOD_S`                             | Fast advertising period          |
 | `CONFIG_APP_SCAN_INTERVAL_MS`, `CONFIG_APP_SCAN_WINDOW_MS` | Scan interval and window         |
-| `CONFIG_APP_CLICK_DECIDE_MS` *(planned)*                   | Click decision time              |
-| `CONFIG_APP_NO_SIGNAL_WARN_S` *(planned)*                  | Heart rate lost sound: first     |
-| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S` *(planned)*           | Heart rate lost sound: repeat    |
+| `CONFIG_APP_CLICK_DECIDE_MS`                               | Click decision time              |
+| `CONFIG_APP_NO_SIGNAL_WARN_S`                              | Heart rate lost sound: first     |
+| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S`                       | Heart rate lost sound: repeat    |
 | `CONFIG_APP_BATT_WARN_MV` *(planned)*                      | Low battery warning threshold    |
 | `CONFIG_APP_BATT_WARN_REPEAT_MIN` *(planned)*              | Low battery warning repeat       |
 | `CONFIG_APP_RELAY_WQ_STACK_SIZE`                           | `relay_wq` stack                 |
 | `CONFIG_APP_LOG_LEVEL`, `CONFIG_APP_LOG_SOURCE_WIDTH`      | Not in the design (12.1)         |
+| `CONFIG_APP_MELODY_FILE`                                   | Not in the design (11.3)         |
 
 ### 12.3 Checked in CI *(planned)*
 
@@ -471,17 +478,17 @@ The size is checked after each stage of section 14, and reported if it approache
 
 ## 14. Implementation and test plan
 
-| Stage | Status    | Content                                                                                                | Board                                                                                                  | Checks                                                                  |
-|-------|-----------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
-| 1     | Done (X1) | Downstream only: advertising, HRS service, a fixed test 0x2A37 every second (test code, removed later) | Development board                                                                                      | Bike computer pairs and shows the value; address unchanged after reset  |
-| 2     | Done (X1) | Upstream only: scan, connect, discover, subscribe as modules (from `mtu_probe`)                        | Development board                                                                                      | AirHRM and HeartCast connect; notifications arrive                      |
-| 3     | Done (X1) | Relay: state machine and forwarding                                                                    | Development board                                                                                      | Phone heart rate on the bike computer; disconnect, reconnect, 60 s hold |
-| 4     | Planned   | UI: LED, clicks, diagnostics, auto power off                                                           | Both                                                                                                   | Patterns per state; clicks need a board with a button                   |
-| 5     | Planned   | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
-| 6     | Planned   | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
-| 7     | Planned   | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
+| Stage | Status           | Content                                                                                                | Board                                                                                                  | Checks                                                                  |
+|-------|------------------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
+| 1     | Done (X1)        | Downstream only: advertising, HRS service, a fixed test 0x2A37 every second (test code, removed later) | Development board                                                                                      | Bike computer pairs and shows the value; address unchanged after reset  |
+| 2     | Done (X1)        | Upstream only: scan, connect, discover, subscribe as modules (from `mtu_probe`)                        | Development board                                                                                      | AirHRM and HeartCast connect; notifications arrive                      |
+| 3     | Done (X1)        | Relay: state machine and forwarding                                                                    | Development board                                                                                      | Phone heart rate on the bike computer; disconnect, reconnect, 60 s hold |
+| 4     | In progress (X1) | UI: LED, clicks, diagnostics, auto power off                                                           | Both                                                                                                   | Patterns per state; clicks need a board with a button                   |
+| 5     | Planned          | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
+| 6     | Planned          | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
+| 7     | Planned          | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
 
-Stages 1–3 were checked on the product board (MeshTracker X1) instead of the development board, without hang tests; results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
+Stages 1–3 and stage 4 so far were checked on the product board (MeshTracker X1) instead of the development board, without hang tests; from 2026-12-19 the X1 is the main test board. Stage 4 so far: LED patterns, clicks (gloves not yet tried), relay session sounds; results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
 
 At every stage:
 
