@@ -1,0 +1,38 @@
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 okanon -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="288.1 570.0 1538.7 951.0" width="256" height="158">
+  <style>
+    .heart { stroke: #1f2328; }
+    .pulse { stroke: #ec2f2a; }
+    .wave  { stroke: #0091c8; }
+    @media (prefers-color-scheme: dark) {
+      .heart { stroke: #ffffff; }
+      .pulse { stroke: #ff3530; }
+      .wave  { stroke: #00cfff; }
+    }
+  </style>
+  <defs>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="2048" height="2048">
+      <rect width="2048" height="2048" fill="#fff"/>
+      <rect x="1180" y="838" width="240" height="147" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="scale(1.06)">
+    <path mask="url(#gap)" fill="none" class="heart" stroke-width="92" stroke-linejoin="miter" stroke-miterlimit="10"
+          d="M883 712
+           C830 640 770 603 688 603
+           C560 603 468 700 468 825
+           C468 1060 720 1240 883 1362
+           C1046 1240 1298 1060 1298 825
+           C1298 700 1206 603 1078 603
+           C996 603 936 640 883 712 Z"/>
+    <polyline points="822,985 952,985 995,862 1041,1092 1086,985 1361.5,985"
+              fill="none" class="pulse" stroke-width="57"
+              stroke-linejoin="round" stroke-linecap="butt"/>
+    <line x1="1360.5" y1="985" x2="1361.5" y2="985" class="pulse" stroke-width="57" stroke-linecap="round"/>
+    <g fill="none" class="wave" stroke-width="57" stroke-linecap="round">
+      <path d="M1423.1 916.6 A92 92 0 0 1 1423.1 1053.4"/>
+      <path d="M1484.6 848.3 A184 184 0 0 1 1484.6 1121.7"/>
+    </g>
+  </g>
+</svg>
