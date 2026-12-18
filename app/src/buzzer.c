@@ -33,15 +33,18 @@ LOG_MODULE_REGISTER(buzzer, CONFIG_APP_LOG_LEVEL);
 /* Time for the rail to come up (board definition: startup-delay-us). */
 #define RAIL_STARTUP_US DT_PROP_OR(DT_NODELABEL(sensor_power), startup_delay_us, 5000)
 
-/* Notes in the 2-4 kHz band, where small buzzers are loudest. */
-#define NOTE_C7 2093
-#define NOTE_E7 2637
-#define NOTE_G7 3136
-#define NOTE_C8 4186
-#define REST    0
+/* Longest power on or power off melody. They block the main thread, which
+ * feeds the 4 s watchdog (the power on melody plays before the first feed),
+ * so a melody file must not be able to make them longer. */
+#define MELODY_MAX_MS 2000
 
-/* Short gap between notes so that each note stands out. */
-#define GAP_MS 20
+/* Frequencies outside this range play as silence (typo guard). */
+#define TONE_MIN_HZ 100
+#define TONE_MAX_HZ 10000
+
+/* Power on and power off melodies, from CONFIG_APP_MELODY_FILE
+ * (app/CMakeLists.txt passes its full path). */
+#include APP_MELODY_FILE
 
 static const struct pwm_dt_spec buzzer = PWM_DT_SPEC_GET(DT_ALIAS(buzzer));
 static const struct gpio_dt_spec rail =
@@ -66,7 +69,7 @@ static uint16_t tone_start(const struct buzzer_tone *t)
 {
 	k_timer_start(&guard_timer, K_MSEC(TONE_MAX_MS), K_NO_WAIT);
 
-	if (t->freq_hz != 0) {
+	if (t->freq_hz >= TONE_MIN_HZ && t->freq_hz <= TONE_MAX_HZ) {
 		uint32_t period = (uint32_t)(NSEC_PER_SEC / t->freq_hz);
 
 		(void)pwm_set_dt(&buzzer, period, period / 2);
@@ -103,8 +106,17 @@ static void play(const struct buzzer_tone *tones, size_t count)
 	(void)gpio_pin_configure_dt(&rail, GPIO_OUTPUT_ACTIVE);
 	k_busy_wait(RAIL_STARTUP_US);
 
-	for (size_t i = 0; i < count; i++) {
-		k_msleep(tone_start(&tones[i]));
+	uint32_t total = 0;
+
+	for (size_t i = 0; i < count && total < MELODY_MAX_MS; i++) {
+		/* Not inside MIN(): the macro evaluates its arguments twice.
+		 * The last tone is cut so that the melody ends at the limit. */
+		uint32_t ms = tone_start(&tones[i]);
+
+		ms = MIN(ms, MELODY_MAX_MS - total);
+
+		k_msleep(ms);
+		total += ms;
 	}
 
 	k_timer_stop(&guard_timer);
@@ -239,33 +251,19 @@ static void player_shut_down(void)
 
 void buzzer_power_on(void)
 {
-	/* Rising C major arpeggio, ending on a held high C: "ready". */
-	static const struct buzzer_tone rising[] = {
-		{ NOTE_C7, 70 },  { REST, GAP_MS },
-		{ NOTE_E7, 70 },  { REST, GAP_MS },
-		{ NOTE_G7, 70 },  { REST, GAP_MS },
-		{ NOTE_C8, 160 },
-	};
 	/* Read and cleared once at boot by safety.c. */
 	uint32_t reas = safety_reset_reason();
 
 	if (reas & NO_TONE_RESETREAS) {
 		return;
 	}
-	play(rising, ARRAY_SIZE(rising));
+	play(melody_power_on, ARRAY_SIZE(melody_power_on));
 }
 
 void buzzer_power_off(void)
 {
-	/* Falling arpeggio, slowing down to a held low C: "good night". */
-	static const struct buzzer_tone falling[] = {
-		{ NOTE_G7, 90 },  { REST, GAP_MS },
-		{ NOTE_E7, 110 }, { REST, GAP_MS },
-		{ NOTE_C7, 220 },
-	};
-
 	player_shut_down();
-	play(falling, ARRAY_SIZE(falling));
+	play(melody_power_off, ARRAY_SIZE(melody_power_off));
 }
 
 #else /* no buzzer */
