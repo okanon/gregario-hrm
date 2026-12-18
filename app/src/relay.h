@@ -125,10 +125,10 @@ int relay_post(const struct relay_evt *evt);
 void relay_up_notify(const uint8_t *data, uint16_t len);
 
 /**
- * The last downstream notification has been sent; the next one may go.
- * Safe from any thread.
+ * A downstream notification has been sent; the next one may go. gen is the
+ * user data given to downstream_notify(). Safe from any thread.
  */
-void relay_down_sent(void);
+void relay_down_sent(void *gen);
 
 /**
  * Ask for a Control Point write upstream. Reads only atomics and never

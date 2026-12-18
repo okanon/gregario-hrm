@@ -154,18 +154,19 @@ bool downstream_subscribed(struct bt_conn *conn)
 static void notify_sent(struct bt_conn *conn, void *user_data)
 {
 	ARG_UNUSED(conn);
-	ARG_UNUSED(user_data);
 
-	relay_down_sent();
+	relay_down_sent(user_data);
 }
 
-int downstream_notify(struct bt_conn *conn, const uint8_t *data, uint16_t len)
+int downstream_notify(struct bt_conn *conn, const uint8_t *data, uint16_t len,
+		      void *user_data)
 {
 	struct bt_gatt_notify_params params = {
 		.attr = hrm_attr,
 		.data = data,
 		.len = len,
 		.func = notify_sent,
+		.user_data = user_data,
 	};
 
 	if (conn == NULL || hrm_attr == NULL) {
