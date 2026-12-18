@@ -379,6 +379,34 @@ static void subscribe_cb(struct bt_conn *conn, uint8_t err,
 	relay_post(&evt);
 }
 
+/* ---------- Control Point ---------- */
+
+static void cp_write_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	relay_cp_done(err);
+}
+
+/* Linked into the stack until the write ends: static, like the buffer. */
+static struct bt_gatt_write_params cp_params;
+static uint8_t cp_buf;
+
+int upstream_cp_write(struct bt_conn *conn, uint16_t handle, uint8_t value)
+{
+	cp_buf = value;
+	memset(&cp_params, 0, sizeof(cp_params));
+	cp_params.func = cp_write_cb;
+	cp_params.handle = handle;
+	cp_params.data = &cp_buf;
+	cp_params.length = sizeof(cp_buf);
+
+	return bt_gatt_write(conn, &cp_params);
+}
+
+/* ---------- Subscription (static params) ---------- */
+
 /* Linked into the stack until the subscription ends, so it must outlive
  * the call: static, one for the single upstream connection. */
 static struct bt_gatt_subscribe_params sub_params;

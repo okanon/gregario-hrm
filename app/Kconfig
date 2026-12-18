@@ -105,13 +105,19 @@ config APP_FWD_QUEUE_LEN
 	  Upstream notifications waiting for the relay work queue. When full,
 	  the oldest is dropped.
 
-config APP_TEST_HRM
-	bool "Send a test heart rate measurement every second"
-	default y
+config APP_NO_SIGNAL_MS
+	int "No-signal time (ms)"
+	default 15000
 	help
-	  Stage 1 test code (docs/detailed-design.md section 14): while a
-	  downstream device is subscribed, send a generated Heart Rate
-	  Measurement every second. Remove when the relay (stage 3) forwards
-	  real measurements.
+	  RELAYING shows NO_SIGNAL when no upstream notification arrived for
+	  this long. Display only; never disconnects. Three notification
+	  intervals of the slowest app seen (HeartCast, about 5 s).
+
+config APP_HOLD_MS
+	int "Hold time after the bike computer is lost (ms)"
+	default 60000
+	help
+	  The phone stays connected this long after the bike computer
+	  disconnects, so a short drop or a stop does not lose it.
 
 endmenu

@@ -57,6 +57,12 @@ int upstream_discover(struct bt_conn *conn);
  */
 int upstream_subscribe(struct bt_conn *conn, const struct upstream_hrs *hrs);
 
+/**
+ * Write value to the upstream Control Point. Completion is reported with
+ * relay_cp_done(), unless this returns an error.
+ */
+int upstream_cp_write(struct bt_conn *conn, uint16_t handle, uint8_t value);
+
 /** Skip addr as a candidate for CONFIG_APP_UP_SKIP_MS. */
 void upstream_skip_add(const bt_addr_le_t *addr);
 

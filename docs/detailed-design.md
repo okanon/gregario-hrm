@@ -188,13 +188,15 @@ flowchart TD
     put -- "full" --> old["Drop oldest, count 'queue full',<br/>then put"]
     put --> kick["Submit send work on relay_wq"]
     old --> kick
-    kick --> slot{"Send slot empty?"}
-    slot -- no --> wait["Wait for the slot to clear"]
+    kick --> busy{"Previous notification<br/>completed?"}
+    busy -- no --> waitc["Wait for its completion callback<br/>(or the 1 s guard)"]
+    busy -- yes --> slot{"Send slot empty?"}
+    slot -- no --> len
     slot -- yes --> take["Move one item from fwd_q to the slot"]
     take --> len{"Length ≤ downstream<br/>ATT MTU − 3?"}
     len -- no --> drop2["Drop, count 'too long'"]
     len -- yes --> send["bt_gatt_notify_cb() on down_conn"]
-    send -- "0" --> ok["Count 'sent', clear slot, next item"]
+    send -- "0" --> ok["Count 'sent', clear slot;<br/>next item after the completion callback"]
     send -- "-ENOMEM" --> retry{"3rd failure?"}
     retry -- no --> later["Retry in 20 ms (delayable work)"]
     retry -- yes --> drop3["Drop, count send error"]
@@ -206,6 +208,7 @@ flowchart TD
 - **Item**: `struct fwd_item { uint8_t len; uint8_t data[20]; }` *(proposed)*. 20 bytes is the largest notification at ATT MTU 23.
 - **Two length checks**: the callback drops data longer than the buffer (20 bytes); the sender drops an item longer than the downstream ATT MTU − 3. With the MTU capped at 23 (C-04) neither should trigger; both stay so that a later MTU change cannot truncate data. Both count as "too long".
 - **Queue overflow**: the callback does `k_msgq_put(K_NO_WAIT)`; on `-ENOMSG` it removes one item with `k_msgq_get(K_NO_WAIT)` and puts again. The callback never waits.
+- **One notification in flight**: in Zephyr 4.4.2, `bt_gatt_notify_cb()` called from a thread other than the system work queue waits for a free ATT buffer (`K_FOREVER` in `bt_att_chan_create_pdu()`, `subsys/bluetooth/host/att.c`); it does not return `-ENOMEM` when the pool is empty. The pool (`CONFIG_BT_ATT_TX_COUNT=3`) is shared by both links. So `relay_wq` sends the next notification only after the completion callback (`func` of `bt_gatt_notify_params`, run on the system work queue) of the previous one. The stack does not call it when the link is gone, so a downstream disconnect clears the in-flight flag, and a 1 s guard clears it on a live link if the callback never comes. Notifications arrive at most about once a second, so one at a time is enough. The `-ENOMEM` retry stays for other failures of the same kind.
 - **Send slot**: one item moved out of the queue before sending. `k_msgq` has no way to push back to the head, and leaving the head in place with `k_msgq_peek()` would race with the overflow handling above.
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
@@ -304,6 +307,7 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 | Relay check             | 1 s period  | Downstream connected     | Downstream lost                             |
 | Fast advertising        | design 9    | Advertising started fast | Advertising stopped                         |
 | Send retry              | 20 ms       | `-ENOMEM` from notify    | Any disconnect                              |
+| Send completion guard   | 1 s         | Notification sent        | Completion callback, downstream lost        |
 | Diagnostics output      | 60 s period | Start                    | —                                           |
 | Liveness mark *(open)*  | 1 s period  | `relay_wq` started       | —                                           |
 

@@ -45,8 +45,8 @@ static void hrm_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 
 /*
  * Heart Rate Control Point (docs/design.md section 3.4). Must answer at
- * once. Upstream does not exist yet (stage 1), so a valid request is
- * answered "not supported", the same answer as when upstream has no 0x2A39.
+ * once: the checks that need relay data are done by relay_cp_request(),
+ * which reads only atomics and queues the upstream write.
  */
 static ssize_t hrcp_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 			  const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
@@ -65,8 +65,15 @@ static ssize_t hrcp_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		return BT_GATT_ERR(HRS_ATT_ERR_CP_NOT_SUPPORTED);
 	}
 
-	/* TODO(stage 3): forward to upstream when it has a Control Point. */
-	return BT_GATT_ERR(HRS_ATT_ERR_CP_NOT_SUPPORTED);
+	switch (relay_cp_request(HRS_CP_RESET_ENERGY_EXPENDED)) {
+	case RELAY_CP_ACCEPTED:
+		return len;
+	case RELAY_CP_BUSY:
+		return BT_GATT_ERR(BT_ATT_ERR_PROCEDURE_IN_PROGRESS);
+	case RELAY_CP_NO_UPSTREAM:
+	default:
+		return BT_GATT_ERR(HRS_ATT_ERR_CP_NOT_SUPPORTED);
+	}
 }
 
 BT_GATT_SERVICE_DEFINE(hrs_svc,
@@ -141,14 +148,32 @@ bool downstream_subscribed(struct bt_conn *conn)
 	       bt_gatt_is_subscribed(conn, hrm_attr, BT_GATT_CCC_NOTIFY);
 }
 
+/* Runs when the notification has been handed to the controller (system
+ * work queue). Not called when the link is gone first (relay.c handles
+ * that on the disconnect). */
+static void notify_sent(struct bt_conn *conn, void *user_data)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(user_data);
+
+	relay_down_sent();
+}
+
 int downstream_notify(struct bt_conn *conn, const uint8_t *data, uint16_t len)
 {
+	struct bt_gatt_notify_params params = {
+		.attr = hrm_attr,
+		.data = data,
+		.len = len,
+		.func = notify_sent,
+	};
+
 	if (conn == NULL || hrm_attr == NULL) {
 		return -ENOTCONN;
 	}
 
 	/* Always to the held connection: NULL would notify every subscriber. */
-	return bt_gatt_notify(conn, hrm_attr, data, len);
+	return bt_gatt_notify_cb(conn, &params);
 }
 
 /* ---------- Connection callbacks (Bluetooth RX thread) ---------- */
