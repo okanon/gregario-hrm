@@ -951,6 +951,46 @@ static void on_conn_recycled(void)
 
 /* ---------- Event dispatch ---------- */
 
+/* Manual rescan (docs/design.md 2.2, the "Manual rescan" rows). */
+static void on_rescan(void)
+{
+	switch (relay_state_get()) {
+	case RELAY_ADVERTISING:
+		LOG_INF("rescan: no bike computer, nothing to do");
+		return;
+	case RELAY_HOLDING:
+		LOG_INF("rescan: releasing upstream");
+		(void)k_work_cancel_delayable(&hold_work);
+		/* Advertising keeps running; up_conn_gone() follows. */
+		set_state(RELAY_ADVERTISING);
+		up_close();
+		return;
+	case RELAY_SCANNING:
+		LOG_INF("rescan: skip list cleared, scanning again");
+		upstream_skip_clear();
+		link_fail_pending = false;
+		scan_end();
+		scan_begin();
+		return;
+	case RELAY_CONNECTING:
+	case RELAY_RELAYING:
+	case RELAY_NO_SIGNAL:
+		LOG_INF("rescan: skip list cleared, dropping upstream");
+		upstream_skip_clear();
+		link_fail_pending = false;
+		/* up_conn_gone() goes back to SCANNING: downstream is still here. */
+		up_close();
+		return;
+	}
+}
+
+void relay_rescan(void)
+{
+	struct relay_evt evt = { .type = RELAY_EVT_RESCAN };
+
+	(void)relay_post(&evt);
+}
+
 static void handle_evt(const struct relay_evt *evt)
 {
 	switch (evt->type) {
@@ -986,6 +1026,9 @@ static void handle_evt(const struct relay_evt *evt)
 		break;
 	case RELAY_EVT_CP_WRITE_DONE:
 		on_cp_write_done(evt->err);
+		break;
+	case RELAY_EVT_RESCAN:
+		on_rescan();
 		break;
 	}
 }

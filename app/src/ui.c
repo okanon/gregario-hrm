@@ -17,6 +17,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
 LOG_MODULE_REGISTER(ui, CONFIG_APP_LOG_LEVEL);
@@ -31,6 +32,8 @@ LOG_MODULE_REGISTER(ui, CONFIG_APP_LOG_LEVEL);
 #define FLASH_MS      50
 #define SLOW_BLINK_MS 2000
 #define FAST_BLINK_MS 500
+/* Button feedback: quick blue blinks, each FEEDBACK_STEP_MS on, then off. */
+#define FEEDBACK_STEP_MS 120
 
 enum led_channel {
 	LED_RED,
@@ -85,6 +88,10 @@ static const struct pattern pat_holding = { "yellow slow", COLOUR_YELLOW, PATTER
 static const struct pattern pat_power_off = { "red steady", COLOUR_RED, PATTERN_STEADY, 0 };
 
 static const struct pattern *current;
+/* Remaining on/off steps of a button feedback; ui_update() leaves the
+ * LEDs alone while it is not 0. Changed by the feedback timer. */
+static atomic_t feedback_steps;
+static atomic_t muted;
 static int64_t last_flash;
 static uint32_t last_sent;
 
@@ -107,6 +114,23 @@ static void flash_end(struct k_timer *timer)
 }
 
 static K_TIMER_DEFINE(flash_timer, flash_end, NULL);
+
+/* Odd steps light the LED, even steps turn it off; the last one ends with
+ * the LED off and the state pattern shown again by ui_update(). */
+static void feedback_step(struct k_timer *timer)
+{
+	atomic_val_t left = atomic_dec(&feedback_steps) - 1;
+
+	if (left <= 0) {
+		atomic_clear(&feedback_steps);
+		leds_set(COLOUR_OFF);
+		k_timer_stop(timer);
+		return;
+	}
+	leds_set((left % 2) ? COLOUR_OFF : COLOUR_BLUE);
+}
+
+static K_TIMER_DEFINE(feedback_timer, feedback_step, NULL);
 
 static void flash(uint8_t colour, int64_t now)
 {
@@ -148,11 +172,46 @@ void ui_init(void)
 	}
 }
 
+void ui_feedback(uint8_t count)
+{
+	if (count == 0) {
+		return;
+	}
+	k_timer_stop(&flash_timer);
+	k_timer_stop(&feedback_timer);
+	/* On, off, on, off, ...: two steps per blink. */
+	atomic_set(&feedback_steps, 2 * count);
+	leds_set(COLOUR_BLUE);
+	k_timer_start(&feedback_timer, K_MSEC(FEEDBACK_STEP_MS), K_MSEC(FEEDBACK_STEP_MS));
+	/* Show the state pattern from its start afterwards. */
+	current = NULL;
+}
+
+bool ui_mute_toggle(void)
+{
+	/* atomic_xor() returns the old value. */
+	return (atomic_xor(&muted, 1) & 1) == 0;
+}
+
+bool ui_muted(void)
+{
+	return atomic_get(&muted) != 0;
+}
+
 void ui_update(enum relay_state rs, enum power_state ps)
 {
 	const struct pattern *p = pattern_for(rs, ps);
 	int64_t now = k_uptime_get();
 	uint32_t sent = relay_sent_count();
+
+	/* The power off request wins over a button feedback. */
+	if (atomic_get(&feedback_steps) != 0) {
+		if (p != &pat_power_off) {
+			return;
+		}
+		k_timer_stop(&feedback_timer);
+		atomic_clear(&feedback_steps);
+	}
 
 	if (p != current) {
 		k_timer_stop(&flash_timer);

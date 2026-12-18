@@ -60,6 +60,8 @@ enum relay_evt_type {
 	RELAY_EVT_CP_WRITE,
 	/* The upstream Control Point write finished (err), for the log. */
 	RELAY_EVT_CP_WRITE_DONE,
+	/* Manual rescan (double click). */
+	RELAY_EVT_RESCAN,
 };
 
 /* Answer to a downstream Control Point write (docs/design.md 3.4). */
@@ -111,6 +113,12 @@ enum relay_state relay_state_get(void);
  * flashes the LED when it changes. Safe from any thread.
  */
 uint32_t relay_sent_count(void);
+
+/**
+ * Manual rescan (docs/design.md 2.2): drop the phone and look again, with
+ * the skip list cleared. Safe from any thread; never blocks.
+ */
+void relay_rescan(void);
 
 /** Short name of a relay state, for logs. */
 const char *relay_state_name(enum relay_state state);
