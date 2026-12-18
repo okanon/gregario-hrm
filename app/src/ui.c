@@ -11,6 +11,7 @@
  */
 
 #include "ui.h"
+#include "buzzer.h"
 #include "safety.h"
 
 #include <zephyr/devicetree.h>
@@ -196,6 +197,54 @@ bool ui_mute_toggle(void)
 bool ui_muted(void)
 {
 	return atomic_get(&muted) != 0;
+}
+
+/*
+ * Event sounds. They differ by count and length, not by pitch (FR-405),
+ * and stay in the 2-4 kHz band where the buzzer is loud.
+ */
+#define TONE_HZ 3136 /* G7 */
+
+static const struct buzzer_tone snd_click[] = {
+	{ 4186, 15 },
+};
+static const struct buzzer_tone snd_unmute[] = {
+	{ TONE_HZ, 150 },
+};
+static const struct buzzer_tone snd_hr_back[] = {
+	{ TONE_HZ, 120 },
+};
+static const struct buzzer_tone snd_relay_started[] = {
+	{ TONE_HZ, 80 }, { 0, 80 }, { TONE_HZ, 80 }, { 0, 80 }, { TONE_HZ, 80 },
+};
+static const struct buzzer_tone snd_hr_lost[] = {
+	{ 2093, 400 }, { 0, 200 }, { 2093, 400 },
+};
+
+static const struct {
+	const char *name;
+	const struct buzzer_tone *tones;
+	size_t count;
+} sounds[] = {
+	[UI_SOUND_CLICK] = { "click", snd_click, ARRAY_SIZE(snd_click) },
+	[UI_SOUND_UNMUTE] = { "unmute", snd_unmute, ARRAY_SIZE(snd_unmute) },
+	[UI_SOUND_HR_BACK] = { "heart rate back", snd_hr_back, ARRAY_SIZE(snd_hr_back) },
+	[UI_SOUND_RELAY_STARTED] = { "relay started", snd_relay_started,
+				     ARRAY_SIZE(snd_relay_started) },
+	[UI_SOUND_HR_LOST] = { "heart rate lost", snd_hr_lost, ARRAY_SIZE(snd_hr_lost) },
+};
+
+void ui_sound(enum ui_sound sound)
+{
+	if (sound <= 0 || sound >= ARRAY_SIZE(sounds) || sounds[sound].tones == NULL) {
+		return;
+	}
+	if (ui_muted() && sound != UI_SOUND_UNMUTE) {
+		LOG_DBG("sound %s muted", sounds[sound].name);
+		return;
+	}
+	LOG_DBG("sound %s", sounds[sound].name);
+	buzzer_request(sounds[sound].tones, sounds[sound].count, (uint8_t)sound);
 }
 
 void ui_update(enum relay_state rs, enum power_state ps)

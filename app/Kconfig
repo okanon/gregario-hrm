@@ -24,6 +24,23 @@ config APP_CLICK_DECIDE_MS
 	  (docs/design.md 6.1, D-02), so a triple click does not start a
 	  rescan on its second press.
 
+config APP_NO_SIGNAL_WARN_S
+	int "Heart rate lost sound: first (s)"
+	default 30
+	range 15 300
+	help
+	  During a relay session, the "heart rate lost" sound plays when no
+	  notification has been sent downstream for this long
+	  (docs/design.md 2.4, 6.3).
+
+config APP_NO_SIGNAL_WARN_REPEAT_S
+	int "Heart rate lost sound: repeat (s)"
+	default 60
+	range 15 600
+	help
+	  The sound plays once more this long after the first one, then not
+	  again until heart rate is back.
+
 config APP_LOG_SOURCE_WIDTH
 	int "Width of the module name in log lines"
 	default 10

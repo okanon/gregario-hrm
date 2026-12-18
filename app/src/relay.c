@@ -31,6 +31,7 @@
 
 #include "downstream.h"
 #include "relay.h"
+#include "ui.h"
 #include "upstream.h"
 
 LOG_MODULE_REGISTER(relay, CONFIG_APP_LOG_LEVEL);
@@ -135,6 +136,11 @@ static bt_addr_le_t up_addr;
 static bool up_closing;
 /* The last upstream link failure (lost before subscribing). A peer is
  * skipped only when it fails twice in a row. */
+/* Relay session (docs/design.md 2.4), relay_wq only. */
+static bool session_active;
+static uint32_t last_sent;
+static uint8_t lost_warnings;
+
 static bt_addr_le_t link_fail_addr;
 static bool link_fail_pending;
 
@@ -199,9 +205,57 @@ enum relay_state relay_state_get(void)
 	return (enum relay_state)atomic_get(&state);
 }
 
+static void session_end(void)
+{
+	if (session_active) {
+		LOG_INF("relay session ended");
+	}
+	session_active = false;
+	lost_warnings = 0;
+}
+
+/* A notification went downstream: start the session or say that heart
+ * rate is back. */
+static void session_sent(void)
+{
+	last_sent = k_uptime_get_32();
+	if (!session_active) {
+		session_active = true;
+		lost_warnings = 0;
+		LOG_INF("relay session started");
+		ui_sound(UI_SOUND_RELAY_STARTED);
+	} else if (lost_warnings > 0) {
+		lost_warnings = 0;
+		LOG_INF("heart rate back");
+		ui_sound(UI_SOUND_HR_BACK);
+	}
+}
+
+/* From the 1 s check, while downstream is connected. */
+static void session_check(void)
+{
+	uint32_t gap = k_uptime_get_32() - last_sent;
+
+	if (!session_active || lost_warnings >= 2) {
+		return;
+	}
+	if ((lost_warnings == 0 && gap >= CONFIG_APP_NO_SIGNAL_WARN_S * 1000U) ||
+	    (lost_warnings == 1 &&
+	     gap >= (CONFIG_APP_NO_SIGNAL_WARN_S + CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S) * 1000U)) {
+		lost_warnings++;
+		LOG_INF("heart rate lost for %u s", gap / 1000);
+		ui_sound(UI_SOUND_HR_LOST);
+	}
+}
+
 static void set_state(enum relay_state next)
 {
 	enum relay_state prev = relay_state_get();
+
+	/* Downstream gone and upstream released: the ride is over. */
+	if (next == RELAY_ADVERTISING) {
+		session_end();
+	}
 
 	if (prev != next) {
 		atomic_set(&state, next);
@@ -365,6 +419,7 @@ static void send_handler(struct k_work *work)
 			char hex[HEX_STR_LEN(FWD_MAX_LEN)];
 
 			atomic_inc(&cnt_sent);
+			session_sent();
 			hex_str(hex, sizeof(hex), slot.data, slot.len);
 			if (!first_fwd_logged) {
 				first_fwd_logged = true;
@@ -488,6 +543,7 @@ static void relay_check_handler(struct k_work *work)
 	}
 
 	if (down_conn != NULL) {
+		session_check();
 		k_work_reschedule_for_queue(&relay_wq, &relay_check_work, K_MSEC(RELAY_CHECK_MS));
 	}
 }
@@ -867,8 +923,10 @@ static void on_down_connected(struct bt_conn *conn)
 	k_work_reschedule_for_queue(&relay_wq, &relay_check_work, K_MSEC(RELAY_CHECK_MS));
 
 	if (relay_state_get() == RELAY_HOLDING) {
-		/* Bike computer back within the hold time: keep upstream. */
+		/* Bike computer back within the hold time: keep upstream and the
+		 * session; the gap restarts now, so no sound (design 2.4). */
 		(void)k_work_cancel_delayable(&hold_work);
+		last_sent = k_uptime_get_32();
 		enter_relaying();
 	} else {
 		set_state(RELAY_SCANNING);
@@ -954,6 +1012,8 @@ static void on_conn_recycled(void)
 /* Manual rescan (docs/design.md 2.2, the "Manual rescan" rows). */
 static void on_rescan(void)
 {
+	session_end();
+
 	switch (relay_state_get()) {
 	case RELAY_ADVERTISING:
 		LOG_INF("rescan: no bike computer, nothing to do");
