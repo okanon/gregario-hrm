@@ -1,0 +1,132 @@
+# Application options for gregario-hrm.
+#
+# Defaults are the initial values in docs/design.md section 9; change a
+# tuned value there and here together.
+#
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+
+menu "Gregar.io HRM"
+
+# CONFIG_APP_LOG_LEVEL: log level of every application module.
+module = APP
+module-str = gregario-hrm
+source "subsys/logging/Kconfig.template.log_config"
+
+config APP_LOG_SOURCE_WIDTH
+	int "Width of the module name in log lines"
+	default 10
+	range 1 32
+	help
+	  Module names shorter than this are right-aligned to this width
+	  (app/src/log_format.c), so that messages line up. 10 fits every
+	  application module.
+
+config APP_RELAY_WQ_STACK_SIZE
+	int "Stack size of the relay work queue"
+	default 2048
+	help
+	  Stack of relay_wq, the thread that runs the relay state machine and
+	  all Bluetooth work of the application. Start value; set it from
+	  CONFIG_THREAD_ANALYZER measurements.
+
+config APP_ADV_FAST_MS
+	int "Fast advertising interval (ms)"
+	default 100
+	range 20 10240
+
+config APP_ADV_SLOW_MS
+	int "Slow advertising interval (ms)"
+	default 1000
+	range 20 10240
+
+config APP_ADV_FAST_PERIOD_S
+	int "Fast advertising period (s)"
+	default 30
+	help
+	  How long to advertise at the fast interval after start or after the
+	  bike computer is lost, before switching to the slow interval.
+
+config APP_DOWN_SUBSCRIBE_TIMEOUT_MS
+	int "Downstream subscription timeout (ms)"
+	default 30000
+	help
+	  A bike computer that connects but does not enable heart rate
+	  notifications within this time is disconnected, so a stray scanner
+	  app cannot block the device.
+
+config APP_UP_CONN_INTERVAL_MIN_MS
+	int "Upstream connection interval, minimum (ms)"
+	default 50
+	range 8 4000
+
+config APP_UP_CONN_INTERVAL_MAX_MS
+	int "Upstream connection interval, maximum (ms)"
+	default 100
+	range 8 4000
+
+config APP_UP_SUPERVISION_TIMEOUT_MS
+	int "Upstream supervision timeout (ms)"
+	default 4000
+	range 100 32000
+
+config APP_UP_RSSI_MIN_DBM
+	int "Candidate signal threshold (dBm)"
+	default -65
+	range -127 20
+	help
+	  Advertisements weaker than this are not upstream candidates, so the
+	  rider's own phone is preferred over phones nearby.
+
+config APP_UP_CONNECT_TIMEOUT_MS
+	int "Connecting timeout (ms)"
+	default 10000
+	help
+	  Connecting, HRS discovery and the 0x2A37 subscription must finish
+	  within this time; otherwise the candidate is skipped.
+
+config APP_UP_SKIP_MS
+	int "Skip time for a failed candidate (ms)"
+	default 60000
+
+config APP_SCAN_INTERVAL_MS
+	int "Scan interval (ms)"
+	default 100
+	range 3 10240
+	help
+	  Initial value, to be tuned outdoors (design D-01).
+
+config APP_SCAN_WINDOW_MS
+	int "Scan window (ms)"
+	default 50
+	range 3 10240
+	help
+	  Initial value, to be tuned outdoors (design D-01). Must not be
+	  larger than the scan interval.
+
+config APP_FWD_QUEUE_LEN
+	int "Forwarding queue size"
+	default 8
+	range 1 64
+	help
+	  Upstream notifications waiting for the relay work queue. When full,
+	  the oldest is dropped.
+
+config APP_NO_SIGNAL_MS
+	int "No-signal time (ms)"
+	default 15000
+	help
+	  RELAYING shows NO_SIGNAL when no upstream notification arrived for
+	  this long. Display only; never disconnects. Three notification
+	  intervals of the slowest app seen (HeartCast, about 5 s).
+
+config APP_HOLD_MS
+	int "Hold time after the bike computer is lost (ms)"
+	default 60000
+	help
+	  The phone stays connected this long after the bike computer
+	  disconnects, so a short drop or a stop does not lose it.
+
+endmenu

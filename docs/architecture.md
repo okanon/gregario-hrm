@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay is not implemented yet. The current firmware is a bring-up app: blinky, safety net (`safety.c`), power button (`power.c`) and buzzer (`buzzer.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-18. The relay is implemented (version 0.1.0): safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`) and the relay (`relay.c`, `upstream.c`, `downstream.c`). The user interface and battery handling are not. Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -221,9 +221,10 @@ flowchart TB
 | `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                            | Exists  |
 | `power.c/h`      | Power button, System OFF, unused parts off                                           | Exists  |
 | `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                | Exists  |
-| `relay.c/h`      | Relay state machine, connection management, forwarding queue                         | Planned |
-| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone            | Planned |
-| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer            | Planned |
+| `log_format.c`   | Log lines with aligned module names                                                  | Exists  |
+| `relay.c/h`      | Relay state machine, connection management, forwarding queue                         | Exists  |
+| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone            | Exists  |
+| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer            | Exists  |
 | `button.c/h`     | Click counting (double and triple click)                                             | Planned |
 | `ui.c/h`         | LED patterns and buzzer events, mute                                                 | Planned |
 | `diag.c/h`       | Diagnostic counters, periodic log output                                             | Planned |
@@ -296,7 +297,7 @@ flowchart TD
 ```mermaid
 stateDiagram-v2
     [*] --> Running: power on
-    Running --> SystemOff: battery only, 30 s after start, button held 3 s and released
+    Running --> SystemOff: battery only, 10 s after start, button held 3 s and released
     Running --> SystemOff: auto power off / low battery (planned)
     SystemOff --> Running: button press / USB plug-in
     Running --> DFU: USB powered and button 3 s, or 1200 bps touch
@@ -345,6 +346,7 @@ flowchart TD
 ```
 
 - A board definition taken from another project is added to the SBOM as an extra component.
+- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.1.0 on <board>`) and matches the release tag (`v0.1.0`).
 - Development happens in the Dev Container (`.devcontainer/`). The container has no access to devices. Writing firmware is done by a person on the host.
 - *(Planned)* CI checks every board's build, because a bad image on a board without a debug port cannot be fixed with a debugger. A failed check fails the build:
     - every UF2 block lies in the accepted range (NFR-106);

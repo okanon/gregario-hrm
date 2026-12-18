@@ -14,7 +14,7 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/printk.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include <hal/nrf_power.h>
@@ -23,6 +23,8 @@
 
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pwm.h>
+
+LOG_MODULE_REGISTER(buzzer, CONFIG_APP_LOG_LEVEL);
 
 /* Longest single tone allowed (AGENTS.md: at most 1 s). */
 #define TONE_MAX_MS 1000
@@ -71,7 +73,7 @@ static bool buzzer_ready(void)
 	if (!ready) {
 		ready = pwm_is_ready_dt(&buzzer) && gpio_is_ready_dt(&rail);
 		if (!ready) {
-			printk("buzzer: not ready\n");
+			LOG_WRN("not ready");
 		}
 	}
 	return ready;

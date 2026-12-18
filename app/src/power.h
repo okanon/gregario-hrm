@@ -27,8 +27,14 @@
 /* How long sw0 must be held on battery to request power off. */
 #define POWER_OFF_HOLD_MS 3000
 
-/* No power off within this time after boot (AGENTS.md guard). */
-#define POWER_OFF_GUARD_MS 30000
+/*
+ * No power off within this time after boot (AGENTS.md guard). Covers a
+ * button still held when the UF2 bootloader returns to the app 3 s after a
+ * button-hold DFU entry on battery, and presses right after power on. A
+ * power-off loop cannot lock the device out: with USB power the app never
+ * powers off, and button + USB plug-in resets into the bootloader.
+ */
+#define POWER_OFF_GUARD_MS 10000
 
 /* Power off is cancelled if sw0 is not released within this time. */
 #define POWER_OFF_RELEASE_TIMEOUT_MS 10000
