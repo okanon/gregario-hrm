@@ -224,7 +224,8 @@ An advertisement is a candidate when all of these hold:
 2. Its signal is at or above −65 dBm *(initial)* (FR-303).
 3. Its address is not on the skip list.
 
-- The device connects to the first candidate found. A peer whose address had HRS earlier in the same power cycle is preferred. *(Open: collect candidates for a while and pick the strongest, OI-05.)*
+- The device connects to the first candidate found. *(Open: collect candidates for a while and pick the strongest, OI-05.)*
+- Preferring a peer whose address had HRS earlier in the same power cycle is not implemented: the iPhone changed its address when the same app restarted (MeshTracker X1, 2026-12-18), so the address rarely matches (D-09 in the [detailed design](detailed-design.md#15-open-issues)).
 - The skip list holds peers that had no HRS or did not finish connecting, for 60 s *(initial)* each. A link that fails before the subscription (not established, or lost during discovery) is usually the radio, not the peer: the peer is skipped only when it fails that way twice in a row (MeshTracker X1, 2026-12-18: an iPhone was skipped for 60 s after one such failure). The time is short because iPhones change their address regularly, so a long entry would not help and could hit an unrelated device that later gets the same address. A manual rescan clears the list.
 
 ### 4.2 Connecting and subscribing
@@ -259,23 +260,24 @@ sequenceDiagram
 | Upstream supervision timeout   | 4 s                         |                                                                              |
 | Downstream connection interval | Chosen by the bike computer |                                                                              |
 | Candidate signal threshold     | −65 dBm                     |                                                                              |
-| Scan interval and window       | *(Open)*                    |                                                                              |
+| Scan interval and window       | 100 ms / 50 ms              | Half duty cycle; scanning runs only in `SCANNING` (D-01)                     |
 
 The body often blocks the signal on a bike (phone in a pocket, computer on the handlebar), so these values are tuned outdoors.
 
 ## 5. Forwarding
 
-| Rule                                                                                                                                                    | Requirement    |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------|----------------|
-| Each upstream notification is sent downstream once, byte for byte. Flags, heart rate format, sensor contact, Energy Expended and RR intervals are kept. | FR-101, FR-102 |
-| Notifications are sent only to the connected bike computer, never to other peers that subscribed to the device's HRS.                                   | FR-101         |
-| A notification is dropped when no downstream is connected or downstream has not enabled notifications.                                                  | —              |
-| A notification longer than downstream can carry (ATT MTU − 3) is dropped, not truncated.                                                                | FR-103         |
-| Up to 8 *(initial)* notifications wait to be sent. When full, the oldest one is dropped.                                                                | FR-104         |
-| A notification that cannot be sent because the BLE stack is out of buffers is retried a few times, then dropped.                                        | FR-104         |
-| When either link is lost, waiting notifications are dropped and pending retries cancelled.                                                              | FR-105         |
-| The time of the last notification is kept; 15 s *(initial)* without one means `NO_SIGNAL`.                                                              | FR-106         |
-| Every drop and send error is counted by reason (section 8).                                                                                             | FR-603         |
+| Rule                                                                                                                                                                                                                        | Requirement    |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------|
+| Each upstream notification is sent downstream once, byte for byte. Flags, heart rate format, sensor contact, Energy Expended and RR intervals are kept.                                                                     | FR-101, FR-102 |
+| Notifications are sent only to the connected bike computer, never to other peers that subscribed to the device's HRS.                                                                                                       | FR-101         |
+| A notification is dropped when no downstream is connected or downstream has not enabled notifications.                                                                                                                      | —              |
+| A notification longer than downstream can carry (ATT MTU − 3) is dropped, not truncated.                                                                                                                                    | FR-103         |
+| Up to 8 *(initial)* notifications wait to be sent. When full, the oldest one is dropped.                                                                                                                                    | FR-104         |
+| At most one notification waits in the BLE stack for downstream; a second one only if the first is not confirmed within 1 s. The rest wait in the queue above, so a stalled bike computer cannot use up the stack's buffers. | FR-104         |
+| A notification that cannot be sent because the BLE stack is out of buffers is retried a few times, then dropped.                                                                                                            | FR-104         |
+| When either link is lost, waiting notifications are dropped and pending retries cancelled.                                                                                                                                  | FR-105         |
+| The time of the last notification is kept; 15 s *(initial)* without one means `NO_SIGNAL`.                                                                                                                                  | FR-106         |
+| Every drop and send error is counted by reason (section 8).                                                                                                                                                                 | FR-603         |
 
 What real phone apps send, as observed on hardware, is recorded in the board documents (for example [XIAO nRF52840](boards/xiao_ble.md#hardware-checks)).
 
@@ -379,19 +381,19 @@ sequenceDiagram
 
 Logs go to the USB serial console. Output never waits for USB; when nothing is connected, output is dropped (FR-605).
 
-| Counter                    | Meaning                                                                                 |
-|----------------------------|-----------------------------------------------------------------------------------------|
-| Received                   | 0x2A37 notifications from upstream                                                      |
-| Sent                       | Notifications sent downstream                                                           |
-| Dropped: queue full        | Oldest waiting notification dropped                                                     |
-| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3) |
-| Dropped: no downstream     | Downstream not connected or not subscribed                                              |
-| Send errors                | By error value                                                                          |
-| Disconnections             | For upstream and downstream, with the last reason                                       |
-| Control Point write errors | Failed writes to upstream 0x2A39                                                        |
-| Event queue full           | Bluetooth events that could not be handed to the relay                                  |
+| Counter                    | Meaning                                                                                                                               |
+|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| Received                   | 0x2A37 notifications from upstream                                                                                                    |
+| Sent                       | Notifications sent downstream                                                                                                         |
+| Dropped: queue full        | Oldest waiting notification dropped                                                                                                   |
+| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                               |
+| Dropped: no downstream     | Downstream not connected or not subscribed                                                                                            |
+| Send errors                | By error value *(planned with `diag`, stage 4; counted in total today)*                                                               |
+| Disconnections             | For upstream and downstream, with the last reason *(planned with `diag`, stage 4; each disconnection and its reason is logged today)* |
+| Control Point write errors | Failed writes to upstream 0x2A39                                                                                                      |
+| Event queue full           | Bluetooth events that could not be handed to the relay                                                                                |
 
-- Counters are printed every 60 s and are lost at power off. *(Open: keep them across software resets.)*
+- Counters are printed every 60 s, together with a heartbeat line (uptime, watchdog status, relay state), and are lost at power off. *(Open: keep them across software resets.)*
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).
 - The ATT MTU of each connection is logged.
 
@@ -411,7 +413,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Upstream connection interval            | 50–100 ms               | 4.3     |
 | Upstream supervision timeout            | 4 s                     | 4.3     |
 | Advertising interval (fast / slow)      | 100 ms / 1 s            | 3.1     |
-| Scan interval and window                | *(open, D-01)*          | 4.3     |
+| Scan interval and window                | 100 ms / 50 ms          | 4.3     |
 | Fast advertising period                 | 30 s                    | 3.1     |
 | Click decision time                     | 300–400 ms              | 6.1     |
 | Heart rate lost warning: first / repeat | 30 s / 1 min            | 6.3     |
