@@ -14,4 +14,5 @@ target_sources(app PRIVATE
 	src/relay.c
 	src/downstream.c
 	src/upstream.c
+	src/log_format.c
 )

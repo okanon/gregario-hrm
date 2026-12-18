@@ -17,7 +17,7 @@ Status: draft, 2026-12-18. Sections on `safety`, `power` and `buzzer` describe e
 ```
 app/
 ├── CMakeLists.txt
-├── Kconfig                 Application options (section 12, planned)
+├── Kconfig                 Application options (section 12)
 ├── prj.conf
 ├── boards/<board>.overlay  Capability names, unused peripherals off
 └── src/
@@ -25,9 +25,10 @@ app/
     ├── safety.c/h          Watchdog, DFU entry, reset cause          (exists)
     ├── power.c/h           Power button, System OFF, parts off       (exists)
     ├── buzzer.c/h          Tones                                     (exists)
-    ├── relay.c/h           State machine, forwarding queue, relay_wq (planned)
-    ├── upstream.c/h        Scan, connect, discovery, subscription    (planned)
-    ├── downstream.c/h      Advertising, HRS service, notify          (planned)
+    ├── relay.c/h           State machine, forwarding queue, relay_wq (exists)
+    ├── upstream.c/h        Scan, connect, discovery, subscription    (exists)
+    ├── downstream.c/h      Advertising, HRS service, notify          (exists)
+    ├── log_format.c        Log lines with aligned module names       (exists)
     ├── button.c/h          Click counting                            (planned)
     ├── ui.c/h              LED patterns, sound requests, mute        (planned)
     ├── diag.c/h            Counters, periodic log                    (planned)
@@ -389,26 +390,27 @@ flowchart TD
 
 ### 12.1 Zephyr and NCS options
 
-| Option                                                       | Value                     | Reason                                                                                                                                                             |
-|--------------------------------------------------------------|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CONFIG_BT`                                                  | y                         |                                                                                                                                                                    |
-| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                         | Downstream and upstream                                                                                                                                            |
-| `CONFIG_BT_GATT_CLIENT`                                      | y                         | Upstream subscription                                                                                                                                              |
-| `CONFIG_BT_GATT_DM`                                          | y                         | Upstream discovery (NCS)                                                                                                                                           |
-| `CONFIG_BT_MAX_CONN`                                         | 2                         |                                                                                                                                                                    |
-| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`         | Format open (OI-01)                                                                                                                                                |
-| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor | Value checked against Assigned Numbers when implemented                                                                                                            |
-| `CONFIG_BT_SMP`                                              | n                         | Required to cap the MTU at 23 (C-04)                                                                                                                               |
-| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                               |
-| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                        |
-| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                               |
-| `CONFIG_BT_ATT_TX_COUNT`                                     | 5                         | ATT buffers shared by both links: 2 notifications in flight at most, 3 left for requests and responses (section 6)                                                 |
-| `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                             |
-| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)      |
-| `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                         |
-| `CONFIG_LOG`, `CONFIG_LOG_MODE_DEFERRED`                     | y                         | All modules log with `LOG_*`, never `printk()`. Logging never waits in the caller; the log thread writes to the console and drops messages when its buffer is full |
-| `CONFIG_APP_LOG_LEVEL`                                       | 3 (info)                  | Log level of the application modules (`app/Kconfig`)                                                                                                               |
-| `CONFIG_THREAD_ANALYZER`                                     | y in development builds   | Stack sizing                                                                                                                                                       |
+| Option                                                       | Value                     | Reason                                                                                                                                                                         |
+|--------------------------------------------------------------|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CONFIG_BT`                                                  | y                         |                                                                                                                                                                                |
+| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                         | Downstream and upstream                                                                                                                                                        |
+| `CONFIG_BT_GATT_CLIENT`                                      | y                         | Upstream subscription                                                                                                                                                          |
+| `CONFIG_BT_GATT_DM`                                          | y                         | Upstream discovery (NCS)                                                                                                                                                       |
+| `CONFIG_BT_MAX_CONN`                                         | 2                         |                                                                                                                                                                                |
+| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`         | Format open (OI-01)                                                                                                                                                            |
+| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor | Value checked against Assigned Numbers when implemented                                                                                                                        |
+| `CONFIG_BT_SMP`                                              | n                         | Required to cap the MTU at 23 (C-04)                                                                                                                                           |
+| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                                           |
+| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                                    |
+| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                                           |
+| `CONFIG_BT_ATT_TX_COUNT`                                     | 5                         | ATT buffers shared by both links: 2 notifications in flight at most, 3 left for requests and responses (section 6)                                                             |
+| `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                                         |
+| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)                  |
+| `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                                     |
+| `CONFIG_LOG`, `CONFIG_LOG_MODE_DEFERRED`                     | y                         | All modules log with `LOG_*`, never `printk()`. Logging never waits in the caller; the log thread writes to the console and drops messages when its buffer is full             |
+| `CONFIG_APP_LOG_LEVEL`                                       | 3 (info)                  | Log level of the application modules (`app/Kconfig`)                                                                                                                           |
+| `CONFIG_LOG_BACKEND_UART_OUTPUT_CUSTOM`, `CONFIG_LOG_OUTPUT` | y                         | Standard text format with the module name right-aligned to `CONFIG_APP_LOG_SOURCE_WIDTH` (10), set from `log_format.c` in `PRE_KERNEL_1` so that panic output is formatted too |
+| `CONFIG_THREAD_ANALYZER`                                     | y in development builds   | Stack sizing                                                                                                                                                                   |
 
 - With SMP enabled, Zephyr 4.4.2 raises the minimum of `CONFIG_BT_L2CAP_TX_MTU` to 65 and of `CONFIG_BT_BUF_ACL_RX_SIZE` to 69 (`subsys/bluetooth/host/Kconfig.l2cap`, `common/Kconfig`). Bonding later would therefore end the fixed MTU (OI-04).
 - The CDC ACM UART has no `hw-flow-control`. Zephyr 4.4.2 then drops output when the buffer is full instead of waiting (`subsys/usb/device_next/class/usbd_cdc_acm.c`, `cdc_acm_poll_out()`). **Do not enable `hw-flow-control`**: output would wait in 1 ms steps and stall the main loop and `relay_wq` while USB is unplugged.
