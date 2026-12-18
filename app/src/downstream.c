@@ -14,10 +14,12 @@
 #include <zephyr/bluetooth/gap.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
-#include <zephyr/sys/printk.h>
+#include <zephyr/logging/log.h>
 
 #include "downstream.h"
 #include "relay.h"
+
+LOG_MODULE_REGISTER(downstream, CONFIG_APP_LOG_LEVEL);
 
 /* HRS 1.0: Heart Rate Control Point value "Reset Energy Expended". */
 #define HRS_CP_RESET_ENERGY_EXPENDED 0x01
@@ -102,13 +104,20 @@ int downstream_adv_start(bool fast)
 	(void)downstream_adv_stop();
 
 	err = bt_le_adv_start(param, ad, ARRAY_SIZE(ad), NULL, 0);
+	if (err == -ENOMEM) {
+		/* No free connection object yet: right after a disconnect the
+		 * old object is freed only after the callbacks. The relay retries
+		 * on the "recycled" callback, so this is expected. */
+		LOG_DBG("advertising deferred: no free connection object");
+		return err;
+	}
 	if (err) {
-		printk("downstream: advertising failed (err %d)\n", err);
+		LOG_WRN("advertising failed (err %d)", err);
 		return err;
 	}
 
 	atomic_set(&advertising, 1);
-	printk("downstream: advertising (%s)\n", fast ? "fast" : "slow");
+	LOG_INF("advertising (%s)", fast ? "fast" : "slow");
 	return 0;
 }
 
@@ -162,7 +171,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	atomic_set(&advertising, 0);
 
 	if (err) {
-		printk("downstream: connection failed (err 0x%02x)\n", err);
+		LOG_WRN("connection failed (err 0x%02x)", err);
 		return;
 	}
 
@@ -202,11 +211,11 @@ BT_CONN_CB_DEFINE(downstream_conn_cb) = {
 	.recycled = recycled,
 };
 
+/* Logs the MTU of every connection, upstream and downstream (design 8). */
 static void att_mtu_updated(struct bt_conn *conn, uint16_t tx, uint16_t rx)
 {
-	ARG_UNUSED(conn);
-
-	printk("downstream: ATT MTU tx %u rx %u\n", tx, rx);
+	LOG_INF("ATT MTU tx %u rx %u (%s)", tx, rx,
+	        is_downstream(conn) ? "downstream" : "upstream");
 }
 
 static struct bt_gatt_cb gatt_cb = {
@@ -218,7 +227,7 @@ int downstream_init(void)
 	hrm_attr = bt_gatt_find_by_uuid(hrs_svc.attrs, hrs_svc.attr_count,
 					BT_UUID_HRS_MEASUREMENT);
 	if (hrm_attr == NULL) {
-		printk("downstream: 0x2A37 attribute not found\n");
+		LOG_WRN("0x2A37 attribute not found");
 		return -ENOENT;
 	}
 

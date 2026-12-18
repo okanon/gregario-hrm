@@ -23,7 +23,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/poweroff.h>
-#include <zephyr/sys/printk.h>
+#include <zephyr/logging/log.h>
 
 #include <zephyr/init.h>
 
@@ -96,6 +96,8 @@ SYS_INIT(unused_peripherals_init, POST_KERNEL, 1);
 
 #include <hal/nrf_gpio.h>
 
+LOG_MODULE_REGISTER(power, CONFIG_APP_LOG_LEVEL);
+
 #define SW0_NODE  DT_ALIAS(sw0)
 #define SW0_PORT  DT_PROP(DT_GPIO_CTLR(SW0_NODE, gpios), port)
 #define SW0_PIN   DT_GPIO_PIN(SW0_NODE, gpios)
@@ -136,7 +138,7 @@ static void peripherals_off(void)
 
 static FUNC_NORETURN void power_off(void)
 {
-	printk("power: powering off\n");
+	LOG_INF("powering off");
 
 	/* Before the rails go off: the buzzer runs from the sensor rail. */
 	buzzer_power_off();
@@ -181,7 +183,7 @@ enum power_state power_poll(void)
 			pressed_since = now;
 		}
 		if (now - pressed_since >= POWER_OFF_HOLD_MS) {
-			printk("power: release the button to power off\n");
+			LOG_INF("release the button to power off");
 			state = POWER_OFF_PENDING;
 			pending_since = now;
 		}
@@ -189,7 +191,7 @@ enum power_state power_poll(void)
 
 	case POWER_OFF_PENDING:
 		if (safety_usb_powered() || now - pending_since >= POWER_OFF_RELEASE_TIMEOUT_MS) {
-			printk("power: power off cancelled\n");
+			LOG_INF("power off cancelled");
 			state = POWER_IDLE;
 			pressed_since = -1;
 			wait_release = pressed;

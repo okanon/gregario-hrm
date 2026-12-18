@@ -13,4 +13,5 @@ target_sources(app PRIVATE
 	src/buzzer.c
 	src/relay.c
 	src/downstream.c
+	src/upstream.c
 )
