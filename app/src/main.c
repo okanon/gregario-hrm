@@ -1,0 +1,135 @@
+/*
+ * Minimal bring-up application.
+ *
+ * Blinks the RGB LED, using a different colour on every blink (all seven
+ * on/off combinations of red, green and blue), and prints a heartbeat line
+ * to the console so that a new board definition can be checked for build
+ * and basic operation (including that each LED channel has the expected
+ * colour).
+ *
+ * The safety net (watchdog, reboot into the bootloader) is armed from
+ * SYS_INIT before main() runs, because boards such as the MeshTracker X1
+ * have no reset button and cannot otherwise get back into DFU mode.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/printk.h>
+#include <zephyr/sys/util.h>
+
+#include "buzzer.h"
+#include "power.h"
+#include "safety.h"
+
+#define BLINK_INTERVAL_MS 500
+#define TICKS_PER_BLINK   (BLINK_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
+
+/* Every board must provide the app-specific LED aliases (app/boards/). */
+#if !DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_red)) || \
+	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_green)) || \
+	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_blue))
+#error "Board overlay must define led-red, led-green and led-blue aliases"
+#endif
+
+enum led_channel {
+	LED_RED,
+	LED_GREEN,
+	LED_BLUE,
+	LED_COUNT,
+};
+
+static const struct gpio_dt_spec leds[LED_COUNT] = {
+	[LED_RED] = GPIO_DT_SPEC_GET(DT_ALIAS(led_red), gpios),
+	[LED_GREEN] = GPIO_DT_SPEC_GET(DT_ALIAS(led_green), gpios),
+	[LED_BLUE] = GPIO_DT_SPEC_GET(DT_ALIAS(led_blue), gpios),
+};
+
+static bool led_ok[LED_COUNT];
+
+/* Colours as bit masks of enum led_channel. */
+struct colour {
+	const char *name;
+	uint8_t mask;
+};
+
+static const struct colour colours[] = {
+	{ "red", BIT(LED_RED) },
+	{ "green", BIT(LED_GREEN) },
+	{ "blue", BIT(LED_BLUE) },
+	{ "yellow", BIT(LED_RED) | BIT(LED_GREEN) },
+	{ "cyan", BIT(LED_GREEN) | BIT(LED_BLUE) },
+	{ "magenta", BIT(LED_RED) | BIT(LED_BLUE) },
+	{ "white", BIT(LED_RED) | BIT(LED_GREEN) | BIT(LED_BLUE) },
+};
+
+static void leds_init(void)
+{
+	for (int i = 0; i < LED_COUNT; i++) {
+		led_ok[i] = gpio_is_ready_dt(&leds[i]) &&
+			    gpio_pin_configure_dt(&leds[i], GPIO_OUTPUT_INACTIVE) == 0;
+		if (!led_ok[i]) {
+			printk("LED channel %d unavailable\n", i);
+		}
+	}
+}
+
+/* Light the channels in mask; mask 0 turns the LED off. */
+static void leds_set(uint8_t mask)
+{
+	for (int i = 0; i < LED_COUNT; i++) {
+		if (led_ok[i]) {
+			gpio_pin_set_dt(&leds[i], (mask & BIT(i)) ? 1 : 0);
+		}
+	}
+}
+
+int main(void)
+{
+	uint32_t tick = 0;
+	uint32_t count = 0;
+	size_t colour_idx = 0;
+	bool lit = false;
+
+	leds_init();
+	buzzer_power_on();
+
+	printk("gregario-hrm bring-up on %s, reset reason 0x%08x\n", CONFIG_BOARD_TARGET,
+	       safety_reset_reason());
+
+	while (1) {
+		/* The main loop feeds the watchdog: if it stalls, the SoC resets. */
+		safety_poll();
+
+		if (power_poll() == POWER_OFF_PENDING) {
+			/* Solid red until the button is released and power goes off. */
+			leds_set(BIT(LED_RED));
+			tick = 0;
+			lit = false;
+		} else if (++tick >= TICKS_PER_BLINK) {
+			tick = 0;
+			lit = !lit;
+
+			if (lit) {
+				/* On phase: show the next colour. */
+				const struct colour *c = &colours[colour_idx];
+
+				leds_set(c->mask);
+				printk("heartbeat %u colour=%s wdt=%s\n", count++, c->name,
+				       safety_wdt_status());
+				colour_idx = (colour_idx + 1) % ARRAY_SIZE(colours);
+			} else {
+				/* Off phase. */
+				leds_set(0);
+				printk("heartbeat %u colour=off wdt=%s\n", count++,
+				       safety_wdt_status());
+			}
+		}
+
+		k_msleep(SAFETY_POLL_INTERVAL_MS);
+	}
+
+	return 0;
+}

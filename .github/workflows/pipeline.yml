@@ -1,0 +1,177 @@
+name: Pipeline
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.3
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: xiao_ble/nrf52840
+            name: xiao-nrf52840
+            product: gregario-hrm firmware (Seeed XIAO nRF52840)
+          - board: meshtracker_x1/nrf52840
+            name: meshtracker-x1
+            product: gregario-hrm firmware (SenseCAP MeshTracker X1)
+            extra_component: "liquidraver/ZephCore (MeshTracker X1 board definition)|0076c92|MIT|Copyright (c) 2026 ZephCore|boards/seeed/meshtracker_x1/LICENSE.ZephCore"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          path: ncs/fw
+
+      - name: Cache west modules
+        uses: actions/cache@v5
+        with:
+          path: |
+            ncs/*
+            !ncs/fw
+            !ncs/.west
+          key: west-${{ hashFiles('ncs/fw/west.yml') }}
+
+      - name: Set pip cache directory
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.pip-cache"
+          echo "PIP_CACHE_DIR=$GITHUB_WORKSPACE/.pip-cache" >> "$GITHUB_ENV"
+
+      - name: Cache pip
+        uses: actions/cache@v5
+        with:
+          path: .pip-cache
+          key: pip-${{ hashFiles('ncs/fw/west.yml') }}
+
+      - name: Set ccache directory
+        run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+
+      - name: Cache ccache
+        uses: actions/cache@v5
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.name }}-
+
+      - name: Set SBOM cache path
+        run: echo "SBOM_CACHE_DB=$GITHUB_WORKSPACE/.sbom-cache/cache-database.json" >> "$GITHUB_ENV"
+
+      - name: Cache SBOM license database
+        uses: actions/cache@v5
+        with:
+          path: .sbom-cache
+          key: sbom-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: sbom-${{ matrix.name }}-
+
+      - name: Fetch nRF Connect SDK
+        working-directory: ncs
+        run: |
+          git config --global --add safe.directory '*'
+          west init -l fw
+          west update --narrow -o=--depth=1
+
+      - name: Install ncs-sbom requirements
+        run: pip3 install -r ncs/nrf/scripts/requirements-west-ncs-sbom.txt
+
+      - name: Build
+        working-directory: ncs/fw
+        run: west build -b ${{ matrix.board }} app -p always
+
+      - name: Generate SBOM and third-party notices
+        working-directory: ncs/fw
+        env:
+          PRODUCT: ${{ matrix.product }}
+          EXTRA_COMPONENT: ${{ matrix.extra_component }}
+        run: |
+          args=()
+          if [ -n "$EXTRA_COMPONENT" ]; then
+            args+=(--extra-component "$EXTRA_COMPONENT")
+          fi
+          bash .github/scripts/notices_generate.sh build "${args[@]}"
+
+      - name: Collect firmware
+        run: bash ncs/fw/.github/scripts/bundle.sh "${{ matrix.name }}"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  notices:
+    name: Notices
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Download firmware
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Compare THIRD_PARTY_NOTICES
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTICES_DIFF_DIR: notices-diff
+        run: bash .github/scripts/notices_compare.sh dist
+
+      - name: Upload notices diff
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: notices-diff
+          path: notices-diff/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  release:
+    name: Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && needs.build.result == 'success' }}
+    needs: [build, notices]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s globstar failglob
+          gh release create "$GITHUB_REF_NAME" \
+            dist/**/*.zip \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --draft

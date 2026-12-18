@@ -1,0 +1,12 @@
+# SenseCAP MeshTracker X1 board configuration
+#
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_MESHTRACKER_X1
+
+# The console is routed to USB CDC ACM (cdc_acm_uart), so enable the USB
+# device stack by default, as done for xiao_ble.
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+endif # BOARD_MESHTRACKER_X1
