@@ -1,0 +1,94 @@
+# SenseCAP MeshTracker X1
+
+Zephyr board name: `meshtracker_x1`. Role: product.
+Board definition: `boards/seeed/meshtracker_x1/`, ported from [ZephCore](https://github.com/liquidraver/ZephCore) (MIT, commit `0076c92`). See `boards/seeed/meshtracker_x1/README.md`.
+
+## Summary
+
+A sealed LoRa tracker with an nRF52840, an RGB LED, a buzzer, one button and a built-in 1100 mAh battery. Gregar.io HRM uses only the SoC, the LED, the button and the buzzer. The board has **no reset button, a battery that cannot be removed and no reachable debug port**, so a firmware that cannot reach DFU could leave the device unusable until the battery runs out. Work on this board follows the safety requirements ([requirements](../requirements.md#51-safety-and-recoverability), section 5.1) and keeps the recovery paths ([architecture](../architecture.md#6-safety-and-recovery-paths), section 6) working.
+
+## Platform check
+
+| Item              | Value                                                                                               |
+|-------------------|-----------------------------------------------------------------------------------------------------|
+| SoC               | nRF52840                                                                                            |
+| Bootloader        | UF2, Meshtastic build 2.6.3 (updated from Seeed's 0.10.0-18 on 2026-12-16)                          |
+| Board-ID          | `nRF52840-MeshTracker-X1` (Meshtastic build); `nRF52840-MeshTracker-X1-v1` (Seeed build)            |
+| SoftDevice        | S140 7.3.0                                                                                          |
+| Partition file    | `nrf52840_partition_uf2_sdv7.dtsi`                                                                  |
+| Hardware recovery | Button held while plugging in USB resets the chip (NAND gate to nRESET); then hold 3 s to enter DFU |
+| UICR items set    | `nfct-pins-as-gpios` (board definition). PSELRESET is set by the bootloader, not by the firmware    |
+
+## Capabilities and pins
+
+| Capability          | Devicetree name                                           | Pin                          | Notes                                                                                   |
+|---------------------|-----------------------------------------------------------|------------------------------|-----------------------------------------------------------------------------------------|
+| RGB LED             | `led-red`, `led-green`, `led-blue` (app overlay)          | P0.03, P0.24, P0.28          | Active high. Blue color not checked on hardware. The board's `led0`/`led1` are not used |
+| User button         | `sw0`                                                     | P0.06                        | Also wakes from System OFF (SENSE high) and feeds the reset circuit                     |
+| Buzzer              | `buzzer` (PWM), `sensor_power`                            | P0.25 (PWM), P1.07 (power)   | Passive buzzer (assumed). Power is on only while a tone plays; 5 ms start-up delay      |
+| Battery measurement | `vbatt` *(planned; until then `vbat_enable` is kept off)* | P1.06 (switch), P0.02 / AIN0 | Not used yet                                                                            |
+| USB detection       | — (SoC `USBREGSTATUS.VBUSDETECT`)                         | P0.05 not used               |                                                                                         |
+| Charger status      | —                                                         | P1.03, P1.04                 | Never touched by the firmware                                                           |
+
+## Parts kept off
+
+| Part                                                         | Devicetree name                                                                      | How it is kept off                                                                             | Pin                               |
+|--------------------------------------------------------------|--------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|-----------------------------------|
+| Sensor power rail (barometer, haptic driver, buzzer)         | `sensor_power`                                                                       | Low, except while the buzzer plays (`buzzer.c`)                                                | P1.07                             |
+| Haptic driver (DRV2605L) enable                              | `haptic` (`en-gpios`)                                                                | Low                                                                                            | P1.05                             |
+| Battery divider switch                                       | `vbat_enable`                                                                        | Low                                                                                            | P1.06                             |
+| QSPI flash power                                             | `flash_power`                                                                        | Low                                                                                            | P0.15                             |
+| GNSS (AG3335M) power, RTC power, reset, sleep, RTC interrupt | `gps_enable_pin`, `gps_vrtc_pin`, `gps_reset_pin`, `gps_sleep_pin`, `gps_rtcint_pin` | Low                                                                                            | P1.11, P1.13, P0.08, P0.30, P0.29 |
+| GNSS UART                                                    | `uart0`                                                                              | Disabled in the overlay                                                                        | P0.13, P0.14                      |
+| LR2021 (LoRa)                                                | alias `lora0` (`reset-gpios`)                                                        | Held in reset                                                                                  | P1.10                             |
+| RTC power                                                    | gpio-hog `rtc-power-on`                                                              | Low (overlay)                                                                                  | P0.09                             |
+| REG0 DC/DC                                                   | `reg0`                                                                               | Disabled in the overlay (LDO mode), because it is not known whether the board has the inductor | —                                 |
+
+`app/src/power.c` sets these pins at start and again before System OFF.
+
+## Bootloader behavior
+
+- Holding the button for 3 s at boot (power on, or reset) enters DFU. Checked with both the Seeed build 0.10.0-18 and the Meshtastic build 2.6.3.
+- Without USB, DFU returns to the application after 3 s (Meshtastic build 2.6.3, source and hardware).
+- Left idle in DFU for 6 min, the application starts (Seeed build).
+- The bootloader shows a white LED in DFU.
+- While Meshtastic firmware is installed, the 1200 bps touch gives a serial-only DFU without a USB drive. Use the button or `meshtastic --enter-dfu` instead.
+
+## Recovery paths
+
+| Path                                       | Available | Checked on hardware                                         |
+|--------------------------------------------|-----------|-------------------------------------------------------------|
+| 1200 bps touch                             | Yes       | Yes (2026-12-17)                                            |
+| Button 3 s while running, USB powered      | Yes       | Yes (2026-12-17)                                            |
+| Button held + USB plug-in, then button 3 s | Yes       | Yes (2026-12-16)                                            |
+| Watchdog (4 s)                             | Yes       | Setting checked in the log only; no hang test on this board |
+| Fatal error reset                          | Yes       | Not checked                                                 |
+
+Pressing the button while USB is already connected does not reset the chip. The reset happens only at the moment USB is plugged in (checked 2026-12-17).
+
+## Known issues and constraints
+
+- **Inherited watchdog**: when written from Meshtastic, the firmware may inherit Meshtastic's 90 s watchdog (paused while the CPU sleeps) until the next watchdog reset or full power loss. During that time the 4 s timeout does not apply. The log shows `wdt=inherited(90000ms,...)`.
+- **Storage partition**: still holds Meshtastic data. Erase it before first use, or accept invalid data.
+- **UF2 range**: the Meshtastic build 2.6.3 uses `0xE0000`–`0xEA000` as scratch space while updating itself. An application reaching that area would be invalidated by a bootloader update (no effect below about 740 KiB).
+- **Log gaps**: USB serial logs sometimes miss lines. This is the CDC ACM buffer dropping output, not a reset.
+- **No hang tests**: tests that hang the firmware on purpose are not run on this board. To check a watchdog reset here, stop only the feed while keeping DFU detection running, and agree on it first.
+
+## Hardware checks
+
+| Date       | Firmware                         | What was checked                                                                                                                              | Result                                            |
+|------------|----------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
+| 2026-12-16 | Meshtastic, bootloader 0.10.0-18 | Button 3 s at boot enters DFU; 6 min idle in DFU starts the application                                                                       | OK                                                |
+| 2026-12-16 | Meshtastic                       | Button held + USB plug-in resets the chip, then 3 s enters DFU                                                                                | OK                                                |
+| 2026-12-16 | —                                | Bootloader updated to Meshtastic build 2.6.3                                                                                                  | OK; Board-ID changed to `nRF52840-MeshTracker-X1` |
+| 2026-12-17 | blinky                           | Boots, heartbeat log, LED colors; watchdog armed at 4 s                                                                                       | OK                                                |
+| 2026-12-17 | blinky                           | DFU by button (USB powered) and by 1200 bps touch                                                                                             | OK                                                |
+| 2026-12-17 | blinky + `power.c`               | Power off by button on battery; wake by button and by USB plug-in                                                                             | OK                                                |
+| 2026-12-17 | `2e23bb4` (blinky + `buzzer.c`)  | Power on tone (button, USB) and power off tone; no power on tone after a software reset; reset cause in the log; DFU and power off still work | OK                                                |
+
+## References
+
+- Seeed hardware diagram: https://files.seeedstudio.com/wiki/SenseCAP/MeshTrackerX1/HardwareDiagram729.png
+- Meshtastic bootloader: https://github.com/meshtastic/nRF52_Bootloader (`src/boards/mesh_tracker_x1/`)
+- Meshtastic firmware (GPL-3.0, reference only): https://github.com/meshtastic/firmware (`variants/nrf52840/seeed_mesh_tracker_X1/`)
+- MeshCore (MIT): https://github.com/meshcore-dev/MeshCore (`variants/meshtracker_x1/`)
