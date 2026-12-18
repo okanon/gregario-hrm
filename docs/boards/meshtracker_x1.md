@@ -85,6 +85,10 @@ Pressing the button while USB is already connected does not reset the chip. The 
 | 2026-12-17 | blinky                           | DFU by button (USB powered) and by 1200 bps touch                                                                                             | OK                                                |
 | 2026-12-17 | blinky + `power.c`               | Power off by button on battery; wake by button and by USB plug-in                                                                             | OK                                                |
 | 2026-12-17 | `2e23bb4` (blinky + `buzzer.c`)  | Power on tone (button, USB) and power off tone; no power on tone after a software reset; reset cause in the log; DFU and power off still work | OK                                                |
+| 2026-12-18 | Relay stage 1 (downstream only)  | Bike computer (BSC100Max) pairs and shows the test heart rate rising every 1 s; ATT MTU 23                                                    | OK                                                |
+| 2026-12-18 | Relay stage 1 (downstream only)  | Reconnects after a link loss; identity address unchanged after a reset; a client that does not subscribe is disconnected after 30 s           | OK                                                |
+| 2026-12-18 | Relay stage 1 (downstream only)  | Watchdog armed at 4 s with Bluetooth on; DFU by 1200 bps touch                                                                                | OK                                                |
+| 2026-12-18 | Local buzzer test build          | Tones from 392 Hz to 1.9 kHz are clearly audible, not only 2-4 kHz                                                                            | OK                                                |
 
 ## References
 

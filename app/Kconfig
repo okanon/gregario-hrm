@@ -1,0 +1,55 @@
+# Application options for gregario-hrm.
+#
+# Defaults are the initial values in docs/design.md section 9; change a
+# tuned value there and here together.
+#
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+
+menu "Gregar.io HRM"
+
+config APP_RELAY_WQ_STACK_SIZE
+	int "Stack size of the relay work queue"
+	default 2048
+	help
+	  Stack of relay_wq, the thread that runs the relay state machine and
+	  all Bluetooth work of the application. Start value; set it from
+	  CONFIG_THREAD_ANALYZER measurements.
+
+config APP_ADV_FAST_MS
+	int "Fast advertising interval (ms)"
+	default 100
+	range 20 10240
+
+config APP_ADV_SLOW_MS
+	int "Slow advertising interval (ms)"
+	default 1000
+	range 20 10240
+
+config APP_ADV_FAST_PERIOD_S
+	int "Fast advertising period (s)"
+	default 30
+	help
+	  How long to advertise at the fast interval after start or after the
+	  bike computer is lost, before switching to the slow interval.
+
+config APP_DOWN_SUBSCRIBE_TIMEOUT_MS
+	int "Downstream subscription timeout (ms)"
+	default 30000
+	help
+	  A bike computer that connects but does not enable heart rate
+	  notifications within this time is disconnected, so a stray scanner
+	  app cannot block the device.
+
+config APP_TEST_HRM
+	bool "Send a test heart rate measurement every second"
+	default y
+	help
+	  Stage 1 test code (docs/detailed-design.md section 14): while a
+	  downstream device is subscribed, send a generated Heart Rate
+	  Measurement every second. Remove when the relay (stage 3) forwards
+	  real measurements.
+
+endmenu

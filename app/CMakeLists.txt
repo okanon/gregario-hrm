@@ -11,4 +11,6 @@ target_sources(app PRIVATE
 	src/safety.c
 	src/power.c
 	src/buzzer.c
+	src/relay.c
+	src/downstream.c
 )
