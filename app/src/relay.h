@@ -7,10 +7,10 @@
  * safety_poll(). Bluetooth callbacks only post events (relay_post()); the
  * state machine handles them on relay_wq and needs no locks.
  *
- * Stage 2 (docs/detailed-design.md section 14): downstream and upstream.
- * While a bike computer is connected, the relay finds the phone, connects,
- * discovers HRS and subscribes to 0x2A37. Notifications are only logged;
- * forwarding, NO_SIGNAL and HOLDING follow in stage 3.
+ * Stage 3 (docs/detailed-design.md section 14): the relay. Upstream 0x2A37
+ * notifications are forwarded downstream byte for byte, NO_SIGNAL and
+ * HOLDING are handled, and Control Point writes are passed upstream.
+ * Rescan, shutdown and the relay session sounds follow with the UI.
  *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0
@@ -56,6 +56,19 @@ enum relay_evt_type {
 	RELAY_EVT_UP_DISCOVERED,
 	/* 0x2A37 subscription finished (conn referenced, err). */
 	RELAY_EVT_UP_SUBSCRIBED,
+	/* Downstream wrote the Control Point; write it upstream (cp_value). */
+	RELAY_EVT_CP_WRITE,
+	/* The upstream Control Point write finished (err), for the log. */
+	RELAY_EVT_CP_WRITE_DONE,
+};
+
+/* Answer to a downstream Control Point write (docs/design.md 3.4). */
+enum relay_cp_result {
+	RELAY_CP_ACCEPTED,
+	/* Upstream not connected, or it has no Control Point. */
+	RELAY_CP_NO_UPSTREAM,
+	/* A previous upstream write has not finished. */
+	RELAY_CP_BUSY,
 };
 
 struct relay_up_candidate {
@@ -78,6 +91,7 @@ struct relay_evt {
 	union {
 		struct relay_up_candidate cand;
 		struct upstream_hrs hrs;
+		uint8_t cp_value;
 	};
 };
 
@@ -98,14 +112,34 @@ const char *relay_state_name(enum relay_state state);
 /**
  * Hand an event to relay_wq. Safe from Bluetooth callbacks; never blocks.
  * On failure the caller's connection reference is released here and the
- * event is dropped (and logged).
+ * event is dropped (logged and counted).
+ *
+ * @return 0, or -ENOMSG if the event queue is full.
  */
-void relay_post(const struct relay_evt *evt);
+int relay_post(const struct relay_evt *evt);
 
 /**
  * Hand a 0x2A37 notification from upstream to relay_wq. Safe from the
  * notification callback; never blocks. The bytes are copied.
  */
 void relay_up_notify(const uint8_t *data, uint16_t len);
+
+/**
+ * The last downstream notification has been sent; the next one may go.
+ * Safe from any thread.
+ */
+void relay_down_sent(void);
+
+/**
+ * Ask for a Control Point write upstream. Reads only atomics and never
+ * blocks, so the downstream write callback can answer at once.
+ */
+enum relay_cp_result relay_cp_request(uint8_t value);
+
+/**
+ * The upstream Control Point write finished (err 0 on success). Safe from
+ * the GATT callback; clears the busy flag at once.
+ */
+void relay_cp_done(uint8_t err);
 
 #endif /* RELAY_H_ */
