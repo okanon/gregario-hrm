@@ -1,0 +1,189 @@
+/*
+ * LED patterns. See ui.h.
+ *
+ * Every pattern is made of short flashes (about 50 ms on) to save power
+ * (docs/design.md 6.2, NFR-402); a one-shot timer ends each flash, so the
+ * flash length does not depend on the 100 ms main loop period. The power
+ * off request is the only steady light.
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "ui.h"
+#include "safety.h"
+
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
+
+LOG_MODULE_REGISTER(ui, CONFIG_APP_LOG_LEVEL);
+
+/* Every board must provide the app-specific LED aliases (app/boards/). */
+#if !DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_red)) || \
+	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_green)) || \
+	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_blue))
+#error "Board overlay must define led-red, led-green and led-blue aliases"
+#endif
+
+#define FLASH_MS      50
+#define SLOW_BLINK_MS 2000
+#define FAST_BLINK_MS 500
+
+enum led_channel {
+	LED_RED,
+	LED_GREEN,
+	LED_BLUE,
+	LED_COUNT,
+};
+
+/* Colours as bit masks of enum led_channel. White is never used: the
+ * bootloader shows white in DFU (FR-402). */
+#define COLOUR_OFF    0
+#define COLOUR_RED    BIT(LED_RED)
+#define COLOUR_GREEN  BIT(LED_GREEN)
+#define COLOUR_BLUE   BIT(LED_BLUE)
+#define COLOUR_YELLOW (BIT(LED_RED) | BIT(LED_GREEN))
+
+static const struct gpio_dt_spec leds[LED_COUNT] = {
+	[LED_RED] = GPIO_DT_SPEC_GET(DT_ALIAS(led_red), gpios),
+	[LED_GREEN] = GPIO_DT_SPEC_GET(DT_ALIAS(led_green), gpios),
+	[LED_BLUE] = GPIO_DT_SPEC_GET(DT_ALIAS(led_blue), gpios),
+};
+
+static bool led_ok[LED_COUNT];
+
+/* One pattern per state: a colour and how it is shown. */
+enum pattern_kind {
+	/* Flash every period_ms. */
+	PATTERN_BLINK,
+	/* Flash once per notification sent downstream. */
+	PATTERN_PER_NOTIFICATION,
+	/* On until the state changes. */
+	PATTERN_STEADY,
+};
+
+struct pattern {
+	const char *name;
+	uint8_t colour;
+	enum pattern_kind kind;
+	uint16_t period_ms;
+};
+
+static const struct pattern pat_advertising = { "blue slow", COLOUR_BLUE, PATTERN_BLINK,
+						SLOW_BLINK_MS };
+static const struct pattern pat_searching = { "blue fast", COLOUR_BLUE, PATTERN_BLINK,
+					      FAST_BLINK_MS };
+static const struct pattern pat_relaying = { "green per notification", COLOUR_GREEN,
+					     PATTERN_PER_NOTIFICATION, 0 };
+static const struct pattern pat_no_signal = { "yellow fast", COLOUR_YELLOW, PATTERN_BLINK,
+					      FAST_BLINK_MS };
+static const struct pattern pat_holding = { "yellow slow", COLOUR_YELLOW, PATTERN_BLINK,
+					    SLOW_BLINK_MS };
+static const struct pattern pat_power_off = { "red steady", COLOUR_RED, PATTERN_STEADY, 0 };
+
+static const struct pattern *current;
+static int64_t last_flash;
+static uint32_t last_sent;
+
+/* Light the channels in mask; COLOUR_OFF turns the LED off. Also called
+ * from the flash timer (interrupt context): gpio_pin_set_dt() on the nRF
+ * GPIO driver does not block. */
+static void leds_set(uint8_t mask)
+{
+	for (int i = 0; i < LED_COUNT; i++) {
+		if (led_ok[i]) {
+			(void)gpio_pin_set_dt(&leds[i], (mask & BIT(i)) ? 1 : 0);
+		}
+	}
+}
+
+static void flash_end(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	leds_set(COLOUR_OFF);
+}
+
+static K_TIMER_DEFINE(flash_timer, flash_end, NULL);
+
+static void flash(uint8_t colour, int64_t now)
+{
+	leds_set(colour);
+	k_timer_start(&flash_timer, K_MSEC(FLASH_MS), K_NO_WAIT);
+	last_flash = now;
+}
+
+static const struct pattern *pattern_for(enum relay_state rs, enum power_state ps)
+{
+	if (ps == POWER_OFF_PENDING) {
+		return &pat_power_off;
+	}
+
+	switch (rs) {
+	case RELAY_ADVERTISING:
+		return &pat_advertising;
+	case RELAY_SCANNING:
+	case RELAY_CONNECTING:
+		return &pat_searching;
+	case RELAY_RELAYING:
+		return &pat_relaying;
+	case RELAY_NO_SIGNAL:
+		return &pat_no_signal;
+	case RELAY_HOLDING:
+	default:
+		return &pat_holding;
+	}
+}
+
+void ui_init(void)
+{
+	for (int i = 0; i < LED_COUNT; i++) {
+		led_ok[i] = gpio_is_ready_dt(&leds[i]) &&
+			    gpio_pin_configure_dt(&leds[i], GPIO_OUTPUT_INACTIVE) == 0;
+		if (!led_ok[i]) {
+			LOG_WRN("LED channel %d unavailable", i);
+		}
+	}
+}
+
+void ui_update(enum relay_state rs, enum power_state ps)
+{
+	const struct pattern *p = pattern_for(rs, ps);
+	int64_t now = k_uptime_get();
+	uint32_t sent = relay_sent_count();
+
+	if (p != current) {
+		k_timer_stop(&flash_timer);
+		leds_set(COLOUR_OFF);
+		current = p;
+		LOG_DBG("led %s", p->name);
+
+		if (p->kind == PATTERN_STEADY) {
+			leds_set(p->colour);
+		} else if (p->kind == PATTERN_BLINK) {
+			/* Show the new state at once. */
+			flash(p->colour, now);
+		}
+		last_sent = sent;
+		return;
+	}
+
+	switch (p->kind) {
+	case PATTERN_BLINK:
+		if (now - last_flash >= p->period_ms) {
+			flash(p->colour, now);
+		}
+		break;
+	case PATTERN_PER_NOTIFICATION:
+		/* Several notifications within one loop period give one flash. */
+		if (sent != last_sent) {
+			last_sent = sent;
+			flash(p->colour, now);
+		}
+		break;
+	case PATTERN_STEADY:
+		break;
+	}
+}

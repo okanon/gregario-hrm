@@ -15,4 +15,5 @@ target_sources(app PRIVATE
 	src/downstream.c
 	src/upstream.c
 	src/log_format.c
+	src/ui.c
 )
