@@ -15,6 +15,15 @@ module = APP
 module-str = gregario-hrm
 source "subsys/logging/Kconfig.template.log_config"
 
+config APP_LOG_SOURCE_WIDTH
+	int "Width of the module name in log lines"
+	default 10
+	range 1 32
+	help
+	  Module names shorter than this are right-aligned to this width
+	  (app/src/log_format.c), so that messages line up. 10 fits every
+	  application module.
+
 config APP_RELAY_WQ_STACK_SIZE
 	int "Stack size of the relay work queue"
 	default 2048
