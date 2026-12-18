@@ -181,6 +181,11 @@ static const char *const state_names[] = {
 	[RELAY_HOLDING] = "HOLDING",
 };
 
+uint32_t relay_sent_count(void)
+{
+	return (uint32_t)atomic_get(&cnt_sent);
+}
+
 const char *relay_state_name(enum relay_state s)
 {
 	if ((unsigned int)s >= ARRAY_SIZE(state_names)) {

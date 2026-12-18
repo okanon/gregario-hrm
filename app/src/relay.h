@@ -106,6 +106,12 @@ int relay_init(void);
 /** Current relay state. Safe from any thread. */
 enum relay_state relay_state_get(void);
 
+/**
+ * Number of notifications sent downstream since start (wraps). The UI
+ * flashes the LED when it changes. Safe from any thread.
+ */
+uint32_t relay_sent_count(void);
+
 /** Short name of a relay state, for logs. */
 const char *relay_state_name(enum relay_state state);
 
