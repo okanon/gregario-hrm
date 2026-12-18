@@ -10,14 +10,14 @@ This document describes how the firmware is built inside: source files and inter
 | Detailed design (this document) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. Sections on `safety`, `power` and `buzzer` describe existing code. Everything else is a plan; names of functions, types and configuration symbols marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-18. Stages 1–3 of section 14 are implemented: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream` and `downstream` describe existing code. Parts marked *(planned)* belong to stages 4–6 (button, UI, relay session sounds, diagnostics module, battery, Bluetooth shutdown at power off); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
 ```
 app/
 ├── CMakeLists.txt
-├── Kconfig                 Application options (section 12, planned)
+├── Kconfig                 Application options (section 12)
 ├── prj.conf
 ├── boards/<board>.overlay  Capability names, unused peripherals off
 └── src/
@@ -25,9 +25,10 @@ app/
     ├── safety.c/h          Watchdog, DFU entry, reset cause          (exists)
     ├── power.c/h           Power button, System OFF, parts off       (exists)
     ├── buzzer.c/h          Tones                                     (exists)
-    ├── relay.c/h           State machine, forwarding queue, relay_wq (planned)
-    ├── upstream.c/h        Scan, connect, discovery, subscription    (planned)
-    ├── downstream.c/h      Advertising, HRS service, notify          (planned)
+    ├── relay.c/h           State machine, forwarding queue, relay_wq (exists)
+    ├── upstream.c/h        Scan, connect, discovery, subscription    (exists)
+    ├── downstream.c/h      Advertising, HRS service, notify          (exists)
+    ├── log_format.c        Log lines with aligned module names       (exists)
     ├── button.c/h          Click counting                            (planned)
     ├── ui.c/h              LED patterns, sound requests, mute        (planned)
     ├── diag.c/h            Counters, periodic log                    (planned)
@@ -40,39 +41,45 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 
 ### 2.1 Existing
 
-| Module   | Function                              | Called from       | Notes                                                                                        |
-|----------|---------------------------------------|-------------------|----------------------------------------------------------------------------------------------|
-| `safety` | `void safety_poll(void)`              | Main loop, 100 ms | Feeds the watchdog, checks DFU requests (button, 1200 bps). Does not return on a DFU request |
-| `safety` | `const char *safety_wdt_status(void)` | Main loop only    | `armed(...)`, `inherited(...)` or `off(err=...)`; static buffer                              |
-| `safety` | `bool safety_usb_powered(void)`       | Any thread        | Reads `POWER.USBREGSTATUS.VBUSDETECT`                                                        |
-| `safety` | `uint32_t safety_reset_reason(void)`  | Any thread        | `RESETREAS` read and cleared once in `SYS_INIT`; 0 means power-up                            |
-| `safety` | `void safety_enter_dfu(void)`         | Any thread        | Writes `0x57` to GPREGRET and reboots. Does not return                                       |
-| `power`  | `enum power_state power_poll(void)`   | Main loop         | Returns `POWER_OFF_PENDING` while waiting for release; does not return once powering off     |
-| `buzzer` | `void buzzer_power_on(void)`          | `main()`          | Blocks for the tone (about 0.4 s)                                                            |
-| `buzzer` | `void buzzer_power_off(void)`         | `power.c`         | Blocks for the tone (about 0.45 s)                                                           |
+| Module       | Function                                                                                    | Called from                        | Notes                                                                                        |
+|--------------|---------------------------------------------------------------------------------------------|------------------------------------|----------------------------------------------------------------------------------------------|
+| `safety`     | `void safety_poll(void)`                                                                    | Main loop, 100 ms                  | Feeds the watchdog, checks DFU requests (button, 1200 bps). Does not return on a DFU request |
+| `safety`     | `const char *safety_wdt_status(void)`                                                       | Main loop only                     | `armed(...)`, `inherited(...)` or `off(err=...)`; static buffer                              |
+| `safety`     | `bool safety_usb_powered(void)`                                                             | Any thread                         | Reads `POWER.USBREGSTATUS.VBUSDETECT`                                                        |
+| `safety`     | `uint32_t safety_reset_reason(void)`                                                        | Any thread                         | `RESETREAS` read and cleared once in `SYS_INIT`; 0 means power-up                            |
+| `safety`     | `void safety_enter_dfu(void)`                                                               | Any thread                         | Writes `0x57` to GPREGRET and reboots. Does not return                                       |
+| `power`      | `enum power_state power_poll(void)`                                                         | Main loop                          | Returns `POWER_OFF_PENDING` while waiting for release; does not return once powering off     |
+| `buzzer`     | `void buzzer_power_on(void)`                                                                | `main()`                           | Blocks for the tone (about 0.4 s)                                                            |
+| `buzzer`     | `void buzzer_power_off(void)`                                                               | `power.c`                          | Blocks for the tone (about 0.45 s)                                                           |
+| `relay`      | `int relay_init(void)`                                                                      | `main()`                           | Start `relay_wq`; Bluetooth and advertising start on it                                      |
+| `relay`      | `enum relay_state relay_state_get(void)`, `relay_state_name()`                              | Any thread                         | Current state, read atomically                                                               |
+| `relay`      | `int relay_post(const struct relay_evt *evt)`                                               | `upstream`, `downstream` callbacks | Hand an event to `relay_wq`; `-ENOMSG` and counted when the queue is full                    |
+| `relay`      | `void relay_up_notify(const uint8_t *data, uint16_t len)`                                   | Upstream notify callback           | Put a notification into `fwd_q` (section 6)                                                  |
+| `relay`      | `void relay_down_sent(void *gen)`                                                           | Downstream notify completion       | Lower the in-flight count of that generation (section 6)                                     |
+| `relay`      | `enum relay_cp_result relay_cp_request(uint8_t value)`, `void relay_cp_done(uint8_t err)`   | Control Point callbacks            | Section 7                                                                                    |
+| `upstream`   | `int upstream_scan_start(void)`, `upstream_scan_stop(void)`                                 | `relay_wq`                         | Passive scan with candidate filter                                                           |
+| `upstream`   | `int upstream_connect(const bt_addr_le_t *addr, struct bt_conn **conn)`                     | `relay_wq`                         | Create the connection                                                                        |
+| `upstream`   | `int upstream_discover(struct bt_conn *conn)`, `upstream_subscribe(conn, hrs)`              | `relay_wq`                         | HRS discovery and 0x2A37 subscription                                                        |
+| `upstream`   | `int upstream_cp_write(struct bt_conn *conn, uint16_t handle, uint8_t value)`               | `relay_wq`                         | Write the upstream Control Point                                                             |
+| `upstream`   | `void upstream_skip_add(const bt_addr_le_t *addr)`, `upstream_skip_clear(void)`             | `relay_wq`                         | Skip list (8.2)                                                                              |
+| `downstream` | `int downstream_init(void)`, `downstream_adv_start(bool fast)`, `downstream_adv_stop(void)` | `relay_wq`                         | HRS attribute lookup, advertising                                                            |
+| `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                     |
+| `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                         |
 
-Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 30000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
+Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
 
-### 2.2 Planned *(proposed)*
+### 2.2 Planned *(proposed, stages 4–6)*
 
-| Module       | Function                                                       | Called from                    | Purpose                                                                                                               |
-|--------------|----------------------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `relay`      | `int relay_init(void)`                                         | `main()`                       | Start `relay_wq`, enable Bluetooth, start advertising                                                                 |
-| `relay`      | `enum relay_state relay_state_get(void)`                       | Main loop (`ui`)               | Current state, read atomically                                                                                        |
-| `relay`      | `void relay_rescan(void)`                                      | `button`                       | Post a manual rescan event                                                                                            |
-| `relay`      | `int relay_shutdown(k_timeout_t timeout)`                      | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
-| `relay`      | `void relay_post(const struct relay_evt *evt)`                 | `upstream`, `downstream`       | Hand an event to `relay_wq`                                                                                           |
-| `upstream`   | `int upstream_scan_start(void)`, `upstream_scan_stop()`        | `relay_wq`                     | Passive scan with candidate filter                                                                                    |
-| `upstream`   | `int upstream_connect(const bt_addr_le_t *addr)`               | `relay_wq`                     | Create the connection; discovery and subscription follow                                                              |
-| `upstream`   | `int upstream_cp_write(uint8_t value)`                         | `relay_wq`                     | Write the upstream Control Point                                                                                      |
-| `downstream` | `int downstream_adv_start(bool fast)`, `downstream_adv_stop()` | `relay_wq`                     | Advertising                                                                                                           |
-| `downstream` | `int downstream_notify(const uint8_t *data, uint16_t len)`     | `relay_wq`                     | Notify on the held downstream connection                                                                              |
-| `button`     | `void button_poll(void)`                                       | Main loop                      | Click counting from `sw0`                                                                                             |
-| `ui`         | `void ui_update(enum relay_state, enum power_state)`           | Main loop                      | LED pattern                                                                                                           |
-| `ui`         | `void ui_sound(enum ui_sound)`                                 | Any thread                     | Request a sound; priority and mute applied here                                                                       |
-| `diag`       | `void diag_count(enum diag_counter, int detail)`               | Any thread                     | Atomic counters                                                                                                       |
-| `battery`    | `int battery_measure_mv(void)`                                 | `battery`'s own delayable work | One measurement                                                                                                       |
-| `power`      | `void power_request_off(enum power_off_reason)`                | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
+| Module    | Function                                             | Called from                    | Purpose                                                                                                               |
+|-----------|------------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `relay`   | `void relay_rescan(void)`                            | `button`                       | Post a manual rescan event                                                                                            |
+| `relay`   | `int relay_shutdown(k_timeout_t timeout)`            | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
+| `button`  | `void button_poll(void)`                             | Main loop                      | Click counting from `sw0`                                                                                             |
+| `ui`      | `void ui_update(enum relay_state, enum power_state)` | Main loop                      | LED pattern                                                                                                           |
+| `ui`      | `void ui_sound(enum ui_sound)`                       | Any thread                     | Request a sound; priority and mute applied here                                                                       |
+| `diag`    | `void diag_count(enum diag_counter, int detail)`     | Any thread                     | Atomic counters (today kept in `relay.c` and logged every 60 s)                                                       |
+| `battery` | `int battery_measure_mv(void)`                       | `battery`'s own delayable work | One measurement                                                                                                       |
+| `power`   | `void power_request_off(enum power_off_reason)`      | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
 
 Rules:
 
@@ -82,19 +89,20 @@ Rules:
 
 ## 3. Threads
 
-| Thread                             | Priority                                | Kind        | Runs                                                                            |
-|------------------------------------|-----------------------------------------|-------------|---------------------------------------------------------------------------------|
-| Bluetooth RX and other NCS threads | NCS defaults                            | Cooperative | Bluetooth callbacks                                                             |
-| System work queue                  | −1 (`CONFIG_SYSTEM_WORKQUEUE_PRIORITY`) | Cooperative | NCS and USB internal work only                                                  |
-| Main thread                        | 0 (`CONFIG_MAIN_THREAD_PRIORITY`)       | Preemptive  | `safety_poll()`, `power_poll()`, `button_poll()`, `ui_update()` every 100 ms    |
-| `relay_wq` *(planned)*             | 5 (`K_PRIO_PREEMPT(5)`)                 | Preemptive  | Relay state machine, scanning, connecting, discovery, sending, all relay timers |
-| Timer ISR                          | —                                       | Interrupt   | Buzzer guard timer (`k_timer`)                                                  |
+| Thread                             | Priority                                | Kind        | Runs                                                                                 |
+|------------------------------------|-----------------------------------------|-------------|--------------------------------------------------------------------------------------|
+| Bluetooth RX and other NCS threads | NCS defaults                            | Cooperative | Bluetooth callbacks                                                                  |
+| System work queue                  | −1 (`CONFIG_SYSTEM_WORKQUEUE_PRIORITY`) | Cooperative | NCS and USB internal work only                                                       |
+| Main thread                        | 0 (`CONFIG_MAIN_THREAD_PRIORITY`)       | Preemptive  | `safety_poll()`, `power_poll()` every 100 ms; `button_poll()`, `ui_update()` planned |
+| `relay_wq`                         | 5 (`K_PRIO_PREEMPT(5)`)                 | Preemptive  | Relay state machine, scanning, connecting, discovery, sending, all relay timers      |
+| `gatt_dm` work queue (NCS)         | 10 (`CONFIG_BT_GATT_DM_WORKQ_PRIO`)     | Preemptive  | Discovery steps of `gatt_dm`; own queue, stack 1024 (`CONFIG_BT_GATT_DM_WORKQ_OWN`)  |
+| Timer ISR                          | —                                       | Interrupt   | Buzzer guard timer (`k_timer`)                                                       |
 
 Priority values are the defaults in the current `.config` (2026-12-17).
 
 - `relay_wq` is lower than the main thread so that long GATT work cannot delay the watchdog feed or DFU detection. It is preemptive so that it never holds the CPU until it yields.
-- `relay_wq` is a dedicated queue (`k_work_queue_start()`), not the system work queue, which NCS and USB already use. Its stack starts at 2048 bytes and is set from `CONFIG_THREAD_ANALYZER` measurements. The system work queue stack is measured again after Bluetooth is enabled.
-- The main thread never waits on Bluetooth. The one exception is `relay_shutdown()` during power off, bounded to 500 ms, well within the 4 s watchdog.
+- `relay_wq` is a dedicated queue (`k_work_queue_start()`), not the system work queue, which NCS and USB already use. Its stack is 2048 bytes (`CONFIG_APP_RELAY_WQ_STACK_SIZE`), not yet measured with `CONFIG_THREAD_ANALYZER` (D-11). The system work queue stack is measured again after Bluetooth is enabled.
+- The main thread never waits on Bluetooth. The one exception *(planned)* is `relay_shutdown()` during power off, bounded to 500 ms, well within the 4 s watchdog.
 - Every power off (button, auto, low battery) runs on the main thread, so `relay_shutdown()` never waits on its own thread (11.4).
 
 ## 4. Event flow
@@ -110,32 +118,33 @@ sequenceDiagram
     Q->>Q: handle event, change state
     Q->>Q: bt_conn_unref() when done
     M->>Q: relay_state_get() (atomic read)
-    M->>Q: relay_rescan() (event)
+    M->>Q: relay_rescan() (event, planned)
 ```
 
 - Bluetooth callbacks only copy data into an event and post it. They never send, wait, or touch relay state.
-- Events go through a `k_msgq` *(proposed size 16)* drained by one work item on `relay_wq`. Notifications do not use this queue; they use the forwarding queue (section 6).
+- Events go through a `k_msgq` of 16 entries drained by one work item on `relay_wq`. Notifications do not use this queue; they use the forwarding queue (section 6).
 - If `k_msgq_put()` fails, the callback releases the reference it took for the event and counts "event queue full". Candidate events are limited to one per scan (8.1), so the queue is not filled by advertisements.
 - Callbacks read relay data only through values published as `atomic_t` (`relay_state`, `cp_busy`, `up_cp_handle`); they never read the state machine's own variables.
 - Every state change happens on `relay_wq`. The state machine therefore needs no locks. Data shared with callbacks (the Control Point flag, counters, the published state) is `atomic_t`.
 
-Event types *(proposed)*:
+Event types (`enum relay_evt_type` in `relay.h`):
 
-| Event                   | Source            | Payload                  |
-|-------------------------|-------------------|--------------------------|
-| `EVT_DOWN_CONNECTED`    | `downstream`      | `bt_conn *` (referenced) |
-| `EVT_DOWN_DISCONNECTED` | `downstream`      | `bt_conn *`, reason      |
-| `EVT_DOWN_SUBSCRIBED`   | `downstream`      | CCC value                |
-| `EVT_UP_CANDIDATE`      | `upstream`        | address, RSSI            |
-| `EVT_UP_CONNECTED`      | `upstream`        | `bt_conn *`, error       |
-| `EVT_UP_GONE`           | `upstream`        | `bt_conn *`, reason      |
-| `EVT_UP_DISCOVERED`     | `upstream`        | handles, or error        |
-| `EVT_UP_SUBSCRIBED`     | `upstream`        | error                    |
-| `EVT_CP_WRITE`          | `downstream`      | value                    |
-| `EVT_CP_WRITE_DONE`     | `upstream`        | error                    |
-| `EVT_RESCAN`            | `button`          | —                        |
-| `EVT_SHUTDOWN`          | `power`           | —                        |
-| Timer expiries          | `relay_wq` itself | —                        |
+| Event                         | Source            | Payload                                                    |
+|-------------------------------|-------------------|------------------------------------------------------------|
+| `RELAY_EVT_DOWN_CONNECTED`    | `downstream`      | `bt_conn *` (referenced)                                   |
+| `RELAY_EVT_DOWN_DISCONNECTED` | `downstream`      | `bt_conn *`, reason                                        |
+| `RELAY_EVT_DOWN_CCC_CHANGED`  | `downstream`      | — (`relay_wq` checks the held connection)                  |
+| `RELAY_EVT_CONN_RECYCLED`     | `downstream`      | — (a connection object was freed; advertising may restart) |
+| `RELAY_EVT_UP_CANDIDATE`      | `upstream`        | address, RSSI, how it matched                              |
+| `RELAY_EVT_UP_CONNECTED`      | `upstream`        | `bt_conn *`, reason (not 0: failed or cancelled)           |
+| `RELAY_EVT_UP_GONE`           | `upstream`        | `bt_conn *`, reason                                        |
+| `RELAY_EVT_UP_DISCOVERED`     | `upstream`        | `bt_conn *`, handles, or error                             |
+| `RELAY_EVT_UP_SUBSCRIBED`     | `upstream`        | `bt_conn *`, error                                         |
+| `RELAY_EVT_CP_WRITE`          | `downstream`      | value                                                      |
+| `RELAY_EVT_CP_WRITE_DONE`     | `upstream`        | error (for the log)                                        |
+| Rescan *(planned)*            | `button`          | —                                                          |
+| Shutdown *(planned)*          | `power`           | —                                                          |
+| Timer expiries                | `relay_wq` itself | —                                                          |
 
 ## 5. Connections
 
@@ -188,13 +197,15 @@ flowchart TD
     put -- "full" --> old["Drop oldest, count 'queue full',<br/>then put"]
     put --> kick["Submit send work on relay_wq"]
     old --> kick
-    kick --> slot{"Send slot empty?"}
-    slot -- no --> wait["Wait for the slot to clear"]
+    kick --> busy{"In flight: 0,<br/>or 1 past the 1 s guard?"}
+    busy -- no --> waitc["Wait for a completion callback<br/>or the disconnect"]
+    busy -- yes --> slot{"Send slot empty?"}
+    slot -- no --> len
     slot -- yes --> take["Move one item from fwd_q to the slot"]
     take --> len{"Length ≤ downstream<br/>ATT MTU − 3?"}
     len -- no --> drop2["Drop, count 'too long'"]
     len -- yes --> send["bt_gatt_notify_cb() on down_conn"]
-    send -- "0" --> ok["Count 'sent', clear slot, next item"]
+    send -- "0" --> ok["Count 'sent', clear slot;<br/>next item after the completion callback"]
     send -- "-ENOMEM" --> retry{"3rd failure?"}
     retry -- no --> later["Retry in 20 ms (delayable work)"]
     retry -- yes --> drop3["Drop, count send error"]
@@ -203,15 +214,22 @@ flowchart TD
 ```
 
 - **Unsubscribe**: Zephyr calls the notify callback once with `data == NULL` and length 0 when the subscription is removed, including when upstream disconnects (`subsys/bluetooth/host/gatt.c`). The callback checks this first and returns `BT_GATT_ITER_STOP` without queueing anything.
-- **Item**: `struct fwd_item { uint8_t len; uint8_t data[20]; }` *(proposed)*. 20 bytes is the largest notification at ATT MTU 23.
+- **Item**: `struct fwd_item { uint8_t len; uint8_t data[20]; }`. 20 bytes is the largest notification at ATT MTU 23.
 - **Two length checks**: the callback drops data longer than the buffer (20 bytes); the sender drops an item longer than the downstream ATT MTU − 3. With the MTU capped at 23 (C-04) neither should trigger; both stay so that a later MTU change cannot truncate data. Both count as "too long".
 - **Queue overflow**: the callback does `k_msgq_put(K_NO_WAIT)`; on `-ENOMSG` it removes one item with `k_msgq_get(K_NO_WAIT)` and puts again. The callback never waits.
+- **Notifications in flight**: in Zephyr 4.4.2, `bt_gatt_notify_cb()` called from a thread other than the system work queue waits for a free ATT buffer (`K_FOREVER` in `bt_att_chan_create_pdu()`, `subsys/bluetooth/host/att.c`); it does not return `-ENOMEM` when the pool is empty. The pool is shared by both links: upstream requests (discovery, subscription, Control Point) and downstream responses use it too, and a response waits up to 30 s for a buffer in the Bluetooth RX thread. So the number of notifications handed to the stack is capped:
+    - Normally one at a time: the next goes after the completion callback (`func` of `bt_gatt_notify_params`, run on the system work queue).
+    - If the oldest has no completion after 1 s (the guard), one more may go, never a third. The guard does not count the stuck one as free: its buffer stays held until its completion or the disconnect.
+    - The count goes down on the completion callback and when `bt_gatt_notify_cb()` returns an error, never below 0. It is reset to 0 when downstream is lost: the stack frees those buffers and reports no completion. A generation number, passed as the callback's `user_data` and changed on each reset, makes a late completion from an old connection leave the count alone.
+    - Only `relay_wq` increments the count and waits; items wait in `fwd_q` (drop-oldest). The notification callback in the RX thread never waits.
+    - `CONFIG_BT_ATT_TX_COUNT=5` keeps at least 3 buffers free next to 2 notifications in flight (a `BUILD_ASSERT` in `relay.c`).
+    - Notifications come at most about once a second, so this never limits normal forwarding. The `-ENOMEM` retry stays for other failures of the same kind.
 - **Send slot**: one item moved out of the queue before sending. `k_msgq` has no way to push back to the head, and leaving the head in place with `k_msgq_peek()` would race with the overflow handling above.
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
 - **Flush**: on any disconnect, `relay_wq` purges `fwd_q`, clears the slot and cancels the 20 ms retry work. A retry left pending would otherwise run on the next connection.
 - **No-signal time**: each upstream notification stores `k_uptime_get()` in an atomic `last_rx`. On entering `RELAYING` (from `CONNECTING` or `HOLDING`), `relay_wq` sets `last_rx` to the current time, so the 1 s check cannot fall into `NO_SIGNAL` at once.
-- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream) and `lost_warnings` (0, 1 or 2). The same 1 s check work runs while downstream is connected, in every state:
+- **Relay session** *(planned, stage 4)* ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream) and `lost_warnings` (0, 1 or 2). The same 1 s check work runs while downstream is connected, in every state:
     - first successful send with `session_active == false`: set it, request "relay started";
     - successful send with `lost_warnings > 0`: request "heart rate back", reset `lost_warnings`;
     - `session_active` and `now − last_sent` ≥ 30 s with `lost_warnings == 0`, or ≥ 90 s with `lost_warnings == 1`: request "heart rate lost", increment `lost_warnings`;
@@ -232,10 +250,11 @@ sequenceDiagram
     RX->>RX: check length, value, up_cp_handle != 0
     RX->>RX: atomic_cas(cp_busy, 0, 1)
     RX-->>B: Write Response (success)
-    RX->>Q: EVT_CP_WRITE
+    RX->>Q: RELAY_EVT_CP_WRITE
     Q->>P: bt_gatt_write(0x2A39 = 0x01)
-    P-->>Q: write callback (success or error)
-    Q->>Q: atomic_clear(cp_busy)
+    P-->>RX: write callback (success or error)
+    RX->>RX: relay_cp_done(): atomic_clear(cp_busy)
+    RX->>Q: EVT_CP_WRITE_DONE (log)
 ```
 
 - The write callback must answer at once, so checks happen there and the upstream write runs on `relay_wq`. Error codes are in the [design, 3.4](design.md#34-heart-rate-control-point).
@@ -257,15 +276,17 @@ sequenceDiagram
     - `BT_DATA_UUID16_SOME` / `BT_DATA_UUID16_ALL` containing `0x180D`; or
     - `BT_DATA_MANUFACTURER_DATA` with company `0x004C` (little-endian `4C 00`) followed by type `0x01`, and a length of at least 19 bytes (2 company + 1 type + 16 bit field).
 - The bits of the overflow area are **not** checked in the first version. iOS derives the bit for each service UUID itself and does not document the mapping, so the HRS bit is unknown. False matches (any iPhone with a background app) are limited by the RSSI threshold, the skip list and HRS discovery (8.3).
-- The exact layout is to be confirmed from captured advertisements in stage 2 (D-12): whether a length byte follows the type (some descriptions show `4C 00 01 <16 bytes>`, others `4C 00 01 10 <16 bytes>`; the ≥ 19 byte check accepts both), and which bit HRS sets. If the bit is stable, filtering on it can be added then.
+- In stages 2 and 3, AirHRM and HeartCast were always found by the HRS UUID, so the overflow match has not been seen yet. The exact layout is still to be confirmed from captured advertisements (D-12): whether a length byte follows the type (some descriptions show `4C 00 01 <16 bytes>`, others `4C 00 01 10 <16 bytes>`; the ≥ 19 byte check accepts both), and which bit HRS sets. If the bit is stable, filtering on it can be added then.
 - RSSI below the threshold, or an address on the skip list, ends the check.
 - The first matching advertisement is posted as `EVT_UP_CANDIDATE`; `relay_wq` stops scanning before connecting.
 - Advertisements keep arriving until `relay_wq` (lower priority than the BT RX thread) gets to run and stop scanning. An `atomic_t cand_posted` flag allows only one `EVT_UP_CANDIDATE` per scan: the callback posts only if `atomic_cas(&cand_posted, 0, 1)` succeeds, and `upstream_scan_start()` clears it.
 
 ### 8.2 Skip list and preference
 
-- A small array *(proposed 8 entries)* of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
+- A link failure before the subscription is told apart from a peer without HRS: when discovery or subscription ends, `relay_wq` checks that the link is still connected (`bt_conn_get_info()`); a link lost on its own while `CONNECTING` counts too, whichever event comes first. `gatt_dm` reports a lost link as "service not found" or as an error, so the result alone cannot tell. The last failing address is kept; a second failure of the same address in a row adds it to the skip list, a successful subscription clears it.
+- A small array of 8 entries of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
 - The address of the last peer that had HRS is kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
+- Stage 2 finding (MeshTracker X1, 2026-12-18): the iPhone advertised with a new random address each time the same HR app was stopped and started again, so the last known address rarely matches. The preference is not implemented; D-09 decides whether to drop it or use another key.
 
 ### 8.3 Connecting, discovery, subscription
 
@@ -288,26 +309,28 @@ sequenceDiagram
 - The CCC `cfg_changed` callback posts `EVT_DOWN_SUBSCRIBED` with the new value. "Subscribed" for forwarding means the held `down_conn` has notifications enabled, checked with `bt_gatt_is_subscribed()`.
 - Advertising uses `bt_le_adv_start()` with `BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONN, min, max, NULL)` and a fast or slow interval (`BT_LE_ADV_CONN` no longer exists in Zephyr 4.4.2). A 30 s delayable work switches from fast to slow.
 - Advertising is restarted from `relay_wq` after the downstream disconnect is handled, not from the callback.
-- Identity: the default static random identity of the nRF52840 (derived from FICR). `CONFIG_BT_PRIVACY` stays off. *(To check on hardware: the address is the same after a reset and after System OFF.)*
+- Identity: the default static random identity of the nRF52840 (derived from FICR). `CONFIG_BT_PRIVACY` stays off. The address stays the same after a reset (checked on the MeshTracker X1 in stage 1); after System OFF it is not checked yet.
 - The SDK's `CONFIG_BT_HRS` / `bt_hrs_notify()` is not used: it sends only a heart rate value with flags fixed to `0x06`.
 
 ## 10. Timers
 
 All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in the same thread as the state machine. Durations tuned on hardware are listed only in the [design, section 9](design.md#9-tunable-values); the others are internal and given here.
 
-| Timer                   | Duration    | Started                  | Cancelled                                   |
-|-------------------------|-------------|--------------------------|---------------------------------------------|
-| Downstream subscription | design 9    | Downstream connected     | Downstream subscribed, downstream lost      |
-| Connecting              | design 9    | `CONNECTING` entered     | Subscribed, upstream gone                   |
-| Hold                    | design 9    | `HOLDING` entered        | Downstream connected, upstream gone, rescan |
-| Relay check             | 1 s period  | Downstream connected     | Downstream lost                             |
-| Fast advertising        | design 9    | Advertising started fast | Advertising stopped                         |
-| Send retry              | 20 ms       | `-ENOMEM` from notify    | Any disconnect                              |
-| Diagnostics output      | 60 s period | Start                    | —                                           |
-| Liveness mark *(open)*  | 1 s period  | `relay_wq` started       | —                                           |
+| Timer                        | Duration    | Started                           | Cancelled                                                          |
+|------------------------------|-------------|-----------------------------------|--------------------------------------------------------------------|
+| Downstream subscription      | design 9    | Downstream connected              | Downstream subscribed, downstream lost                             |
+| Connecting                   | design 9    | `CONNECTING` entered              | Subscribed, upstream gone                                          |
+| Hold                         | design 9    | `HOLDING` entered                 | Downstream connected, upstream gone, rescan                        |
+| Relay check                  | 1 s period  | Downstream connected              | Downstream lost                                                    |
+| Fast advertising             | design 9    | Advertising started fast          | Advertising stopped                                                |
+| Scan retry                   | 1 s         | Starting the scan failed          | Scan started, downstream lost                                      |
+| Send retry                   | 20 ms       | `-ENOMEM` from notify             | Any disconnect                                                     |
+| Send completion guard        | 1 s         | First notification in flight sent | Downstream lost (on expiry with nothing in flight it does nothing) |
+| Diagnostics output           | 60 s period | Start                             | —                                                                  |
+| Liveness mark *(open, D-07)* | 1 s period  | `relay_wq` started                | —                                                                  |
 
-- The relay check covers the no-signal state and the heart rate sounds (section 6).
-- Auto power off is not a relay timer: `power_poll()` measures it on the main thread (11.4).
+- The relay check covers the no-signal state, and later the heart rate sounds (section 6, planned).
+- Auto power off *(planned)* is not a relay timer: `power_poll()` measures it on the main thread (11.4).
 - The buzzer guard is a `k_timer` (interrupt context), not a work item, so it works even if all threads are stuck (section 11.3).
 
 ## 11. Safety, power and buzzer integration
@@ -315,7 +338,7 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 ### 11.1 Main loop
 
 ```c
-/* Sketch, not final code. */
+/* Sketch, not final code. Today: safety_poll(), power_poll() and the heartbeat log. */
 for (;;) {
     safety_poll();                      /* watchdog feed, DFU requests */
     enum power_state ps = power_poll(); /* may not return */
@@ -377,31 +400,34 @@ flowchart TD
 
 ### 12.1 Zephyr and NCS options
 
-| Option                                                       | Value                     | Reason                                                                                                                                                        |
-|--------------------------------------------------------------|---------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CONFIG_BT`                                                  | y                         |                                                                                                                                                               |
-| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                         | Downstream and upstream                                                                                                                                       |
-| `CONFIG_BT_GATT_CLIENT`                                      | y                         | Upstream subscription                                                                                                                                         |
-| `CONFIG_BT_GATT_DM`                                          | y                         | Upstream discovery (NCS)                                                                                                                                      |
-| `CONFIG_BT_MAX_CONN`                                         | 2                         |                                                                                                                                                               |
-| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`         | Format open (OI-01)                                                                                                                                           |
-| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor | Value checked against Assigned Numbers when implemented                                                                                                       |
-| `CONFIG_BT_SMP`                                              | n                         | Required to cap the MTU at 23 (C-04)                                                                                                                          |
-| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                          |
-| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                   |
-| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                          |
-| `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                        |
-| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`) |
-| `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                    |
-| `CONFIG_LOG_MODE_DEFERRED`                                   | y, when moving to `LOG_*` | Logging never waits in the caller                                                                                                                             |
-| `CONFIG_THREAD_ANALYZER`                                     | y in development builds   | Stack sizing                                                                                                                                                  |
+| Option                                                       | Value                               | Reason                                                                                                                                                                         |
+|--------------------------------------------------------------|-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CONFIG_BT`                                                  | y                                   |                                                                                                                                                                                |
+| `CONFIG_BT_PERIPHERAL`, `CONFIG_BT_CENTRAL`                  | y                                   | Downstream and upstream                                                                                                                                                        |
+| `CONFIG_BT_GATT_CLIENT`                                      | y                                   | Upstream subscription                                                                                                                                                          |
+| `CONFIG_BT_GATT_DM`                                          | y                                   | Upstream discovery (NCS)                                                                                                                                                       |
+| `CONFIG_BT_MAX_CONN`                                         | 2                                   |                                                                                                                                                                                |
+| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`                   | Format open (OI-01)                                                                                                                                                            |
+| `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor (832)     | Assigned Numbers: category 0x00D, subcategory 0                                                                                                                                |
+| `CONFIG_BT_SMP`                                              | n                                   | Required to cap the MTU at 23 (C-04)                                                                                                                                           |
+| `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                                  | C-04                                                                                                                                                                           |
+| `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                                  | ATT MTU 23 + L2CAP header 4                                                                                                                                                    |
+| `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)                         | C-04                                                                                                                                                                           |
+| `CONFIG_BT_ATT_TX_COUNT`                                     | 5                                   | ATT buffers shared by both links: 2 notifications in flight at most, 3 left for requests and responses (section 6)                                                             |
+| `CONFIG_BT_PRIVACY`                                          | n                                   | Fixed address (FR-202)                                                                                                                                                         |
+| `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                               | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)                  |
+| `CONFIG_BT_SETTINGS`                                         | not set                             | No bonding                                                                                                                                                                     |
+| `CONFIG_LOG`, `CONFIG_LOG_MODE_DEFERRED`                     | y                                   | All modules log with `LOG_*`, never `printk()`. Logging never waits in the caller; the log thread writes to the console and drops messages when its buffer is full             |
+| `CONFIG_APP_LOG_LEVEL`                                       | 3 (info)                            | Log level of the application modules (`app/Kconfig`)                                                                                                                           |
+| `CONFIG_LOG_BACKEND_UART_OUTPUT_CUSTOM`, `CONFIG_LOG_OUTPUT` | y                                   | Standard text format with the module name right-aligned to `CONFIG_APP_LOG_SOURCE_WIDTH` (10), set from `log_format.c` in `PRE_KERNEL_1` so that panic output is formatted too |
+| `CONFIG_THREAD_ANALYZER`                                     | y in development builds *(planned)* | Stack sizing (D-11)                                                                                                                                                            |
 
 - With SMP enabled, Zephyr 4.4.2 raises the minimum of `CONFIG_BT_L2CAP_TX_MTU` to 65 and of `CONFIG_BT_BUF_ACL_RX_SIZE` to 69 (`subsys/bluetooth/host/Kconfig.l2cap`, `common/Kconfig`). Bonding later would therefore end the fixed MTU (OI-04).
 - The CDC ACM UART has no `hw-flow-control`. Zephyr 4.4.2 then drops output when the buffer is full instead of waiting (`subsys/usb/device_next/class/usbd_cdc_acm.c`, `cdc_acm_poll_out()`). **Do not enable `hw-flow-control`**: output would wait in 1 ms steps and stall the main loop and `relay_wq` while USB is unplugged.
 
-### 12.2 Application options *(proposed names)*
+### 12.2 Application options
 
-Defaults are the initial values in the [design, section 9](design.md#9-tunable-values), so a tuned value is changed in one place. Values that are not in the design: `CONFIG_APP_RELAY_WQ_STACK_SIZE` starts at 2048 (section 3), and `CONFIG_APP_CLICK_DECIDE_MS` takes 350 from the design's 300–400 ms range.
+Defaults are the initial values in the [design, section 9](design.md#9-tunable-values), so a tuned value is changed in one place. Options for stages 4–6 are marked *(planned)*; their names may change. Values that are not in the design: `CONFIG_APP_RELAY_WQ_STACK_SIZE` starts at 2048 (section 3), and `CONFIG_APP_CLICK_DECIDE_MS` takes 350 from the design's 300–400 ms range.
 
 | Option                                                     | Design value                     |
 |------------------------------------------------------------|----------------------------------|
@@ -414,44 +440,48 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 | `CONFIG_APP_DOWN_SUBSCRIBE_TIMEOUT_MS`                     | Downstream subscription timeout  |
 | `CONFIG_APP_HOLD_MS`                                       | Hold time                        |
 | `CONFIG_APP_NO_SIGNAL_MS`                                  | No-signal time                   |
-| `CONFIG_APP_AUTO_OFF_MIN`                                  | Auto power off                   |
+| `CONFIG_APP_AUTO_OFF_MIN` *(planned)*                      | Auto power off                   |
 | `CONFIG_APP_FWD_QUEUE_LEN`                                 | Forwarding queue size            |
 | `CONFIG_APP_ADV_FAST_MS`, `_SLOW_MS`                       | Advertising intervals            |
 | `CONFIG_APP_ADV_FAST_PERIOD_S`                             | Fast advertising period          |
 | `CONFIG_APP_SCAN_INTERVAL_MS`, `CONFIG_APP_SCAN_WINDOW_MS` | Scan interval and window         |
-| `CONFIG_APP_CLICK_DECIDE_MS`                               | Click decision time              |
-| `CONFIG_APP_NO_SIGNAL_WARN_S`                              | Heart rate lost sound: first     |
-| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S`                       | Heart rate lost sound: repeat    |
-| `CONFIG_APP_BATT_WARN_MV`                                  | Low battery warning threshold    |
-| `CONFIG_APP_BATT_WARN_REPEAT_MIN`                          | Low battery warning repeat       |
+| `CONFIG_APP_CLICK_DECIDE_MS` *(planned)*                   | Click decision time              |
+| `CONFIG_APP_NO_SIGNAL_WARN_S` *(planned)*                  | Heart rate lost sound: first     |
+| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S` *(planned)*           | Heart rate lost sound: repeat    |
+| `CONFIG_APP_BATT_WARN_MV` *(planned)*                      | Low battery warning threshold    |
+| `CONFIG_APP_BATT_WARN_REPEAT_MIN` *(planned)*              | Low battery warning repeat       |
 | `CONFIG_APP_RELAY_WQ_STACK_SIZE`                           | `relay_wq` stack                 |
+| `CONFIG_APP_LOG_LEVEL`, `CONFIG_APP_LOG_SOURCE_WIDTH`      | Not in the design (12.1)         |
 
 ### 12.3 Checked in CI *(planned)*
 
-From the final `.config` of every board: `CONFIG_WATCHDOG=y`, `CONFIG_RESET_ON_FATAL_ERROR=y`, `CONFIG_REBOOT=y`, `CONFIG_UART_LINE_CTRL=y`, `CONFIG_NRF_APPROTECT_LOCK` not set; with Bluetooth: `CONFIG_BT_SMP` not set, `CONFIG_BT_L2CAP_TX_MTU=23`, `CONFIG_BT_BUF_ACL_RX_SIZE=27`, `CONFIG_BT_GATT_AUTO_UPDATE_MTU` not set. Plus the UF2 range and size checks ([architecture, 9](architecture.md#9-build-and-release)).
+Not in CI yet: the values are checked by hand after each build. From the final `.config` of every board: `CONFIG_WATCHDOG=y`, `CONFIG_RESET_ON_FATAL_ERROR=y`, `CONFIG_REBOOT=y`, `CONFIG_UART_LINE_CTRL=y`, `CONFIG_NRF_APPROTECT_LOCK` not set; with Bluetooth: `CONFIG_BT_SMP` not set, `CONFIG_BT_L2CAP_TX_MTU=23`, `CONFIG_BT_BUF_ACL_RX_SIZE=27`, `CONFIG_BT_GATT_AUTO_UPDATE_MTU` not set, `CONFIG_BT_ATT_TX_COUNT=5`. Plus the UF2 range and size checks ([architecture, 9](architecture.md#9-build-and-release)).
 
 ## 13. Resource budget
 
-| Resource            | Budget                                              | Now                              |
-|---------------------|-----------------------------------------------------|----------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107) | about 50 KiB (without Bluetooth) |
-| `relay_wq` stack    | Measured, start 2048 bytes                          | —                                |
-| Connection slots    | 2                                                   | —                                |
-| Forwarding queue    | 8 × 21 bytes                                        | —                                |
+| Resource            | Budget                                                | Now                               |
+|---------------------|-------------------------------------------------------|-----------------------------------|
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)   | 225,816 B, 28.0 % (X1, `8033d62`) |
+| `relay_wq` stack    | Measured, start 2048 bytes                            | 2048, not measured (D-11)         |
+| Connection slots    | 2                                                     | 2                                 |
+| Forwarding queue    | 8 × 21 bytes                                          | 8 × 21 bytes                      |
+| ATT buffers         | 5, shared; at most 2 used by downstream notifications | 5                                 |
 
 The size is checked after each stage of section 14, and reported if it approaches the limit.
 
 ## 14. Implementation and test plan
 
-| Stage | Content                                                                                                | Board                                                                                                  | Checks                                                                  |
-|-------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
-| 1     | Downstream only: advertising, HRS service, a fixed test 0x2A37 every second (test code, removed later) | Development board                                                                                      | Bike computer pairs and shows the value; address unchanged after reset  |
-| 2     | Upstream only: scan, connect, discover, subscribe as modules (from `mtu_probe`)                        | Development board                                                                                      | AirHRM and HeartCast connect; notifications arrive                      |
-| 3     | Relay: state machine and forwarding                                                                    | Development board                                                                                      | Phone heart rate on the bike computer; disconnect, reconnect, 60 s hold |
-| 4     | UI: LED, clicks, diagnostics, auto power off                                                           | Both                                                                                                   | Patterns per state; clicks need a board with a button                   |
-| 5     | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
-| 6     | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
-| 7     | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
+| Stage | Status    | Content                                                                                                | Board                                                                                                  | Checks                                                                  |
+|-------|-----------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
+| 1     | Done (X1) | Downstream only: advertising, HRS service, a fixed test 0x2A37 every second (test code, removed later) | Development board                                                                                      | Bike computer pairs and shows the value; address unchanged after reset  |
+| 2     | Done (X1) | Upstream only: scan, connect, discover, subscribe as modules (from `mtu_probe`)                        | Development board                                                                                      | AirHRM and HeartCast connect; notifications arrive                      |
+| 3     | Done (X1) | Relay: state machine and forwarding                                                                    | Development board                                                                                      | Phone heart rate on the bike computer; disconnect, reconnect, 60 s hold |
+| 4     | Planned   | UI: LED, clicks, diagnostics, auto power off                                                           | Both                                                                                                   | Patterns per state; clicks need a board with a button                   |
+| 5     | Planned   | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
+| 6     | Planned   | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
+| 7     | Planned   | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
+
+Stages 1–3 were checked on the product board (MeshTracker X1) instead of the development board, without hang tests; results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
 
 At every stage:
 
@@ -465,7 +495,7 @@ At every stage:
 |------|----------------------------------------------------------------------------------------------------------------|
 | D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                        |
 | D-08 | Transmit power: `CONFIG_BT_CTLR_TX_PWR_*` is expected to be enough (12.1); confirm on hardware in stage 1 or 2 |
-| D-09 | Preference rule for the last known upstream address (8.2)                                                      |
+| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts    |
 | D-10 | Battery measurement details: sample count, interval, invalid limits (11.5)                                     |
 | D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                           |
 | D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                          |

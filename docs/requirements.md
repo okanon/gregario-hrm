@@ -10,7 +10,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay is not implemented yet. The current firmware is a bring-up app (blinky, safety net, power button, buzzer).
+Status: draft, 2026-12-18. The relay is implemented (version 0.1.0); the user interface and battery handling are not.
 
 Conventions:
 
@@ -149,19 +149,19 @@ Button actions (boards with a user button):
 | Short press          | Device off                     | Power on      |
 | Double click         | Running                        | Manual rescan |
 | Triple click         | Running                        | Toggle mute   |
-| Hold 3 s and release | Battery only, 30 s after start | Power off     |
+| Hold 3 s and release | Battery only, 10 s after start | Power off     |
 | Hold 3 s             | USB powered                    | Enter DFU     |
 
 ### 4.5 Power and battery
 
-| ID     | Requirement                                                                                                                                                                                                                                         |
-|--------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FR-501 | On boards with a user button, the rider **must** be able to turn the device off with the button when running on battery. Turning off **must not** be possible in the first 30 s after start, to avoid turning off by accident right after power on. |
-| FR-502 | Before turning off, the device **should** disconnect upstream and downstream, so the bike computer notices at once.                                                                                                                                 |
-| FR-503 | On battery, the device **must** turn itself off after waiting for a bike computer for a set time (auto power off time) with no connection.                                                                                                          |
-| FR-504 | On boards that can measure the battery, the device **must** turn itself off when the battery is low (3.5 V or below, confirmed by several measurements). Clearly invalid readings (near 0 V, 5 V or above) **must not** trigger any action.         |
-| FR-505 | The device **must not** turn itself off or enter power off while powered by USB.                                                                                                                                                                    |
-| FR-506 | Parts of the board that the relay does not use **must** be kept powered down. Each board document lists these parts and how they are switched off.                                                                                                  |
+| ID     | Requirement                                                                                                                                                                                                                                                                                                                                                                                                    |
+|--------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| FR-501 | On boards with a user button, the rider **must** be able to turn the device off with the button when running on battery. Turning off **must not** be possible in the first 10 s after start. This avoids turning off by accident right after power on, including when the button is still held as the bootloader returns to the application after a DFU attempt on battery (it returns after 3 s without USB). |
+| FR-502 | Before turning off, the device **should** disconnect upstream and downstream, so the bike computer notices at once.                                                                                                                                                                                                                                                                                            |
+| FR-503 | On battery, the device **must** turn itself off after waiting for a bike computer for a set time (auto power off time) with no connection.                                                                                                                                                                                                                                                                     |
+| FR-504 | On boards that can measure the battery, the device **must** turn itself off when the battery is low (3.5 V or below, confirmed by several measurements). Clearly invalid readings (near 0 V, 5 V or above) **must not** trigger any action.                                                                                                                                                                    |
+| FR-505 | The device **must not** turn itself off or enter power off while powered by USB.                                                                                                                                                                                                                                                                                                                               |
+| FR-506 | Parts of the board that the relay does not use **must** be kept powered down. Each board document lists these parts and how they are switched off.                                                                                                                                                                                                                                                             |
 
 ### 4.6 Firmware update and diagnostics
 
@@ -249,12 +249,13 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 ## 8. Open issues
 
-| ID    | Issue                                                                                   |
-|-------|-----------------------------------------------------------------------------------------|
-| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address. |
-| OI-02 | Battery life target (NFR-401).                                                          |
-| OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.           |
-| OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.  |
-| OI-05 | How to choose among several upstream candidates (first found, or strongest signal).     |
-| OI-06 | Whether to use vibration on boards that have it.                                        |
-| OI-07 | Numeric latency target for NFR-303.                                                     |
+| ID    | Issue                                                                                                                                                                            |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address.                                                                                          |
+| OI-02 | Battery life target (NFR-401).                                                                                                                                                   |
+| OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.                                                                                                    |
+| OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.                                                                                           |
+| OI-05 | How to choose among several upstream candidates (first found, or strongest signal).                                                                                              |
+| OI-06 | Whether to use vibration on boards that have it.                                                                                                                                 |
+| OI-07 | Numeric latency target for NFR-303.                                                                                                                                              |
+| OI-08 | Whether to work around bike computers that show 0 for a long time after heart rate came back (BSC100Max, after about 90 s without data), for example by reconnecting downstream. |

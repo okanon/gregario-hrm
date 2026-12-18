@@ -21,7 +21,7 @@ It exists because some bike computers, while connected to a phone (for example, 
 The data is forwarded unchanged. Gregar.io HRM is built on Zephyr RTOS (nRF Connect SDK) and targets the Seeed XIAO nRF52840 and the SenseCAP MeshTracker X1.
 
 > [!NOTE]
-> Work in progress. The relay is not implemented yet. The repository currently contains the board definition for the SenseCAP MeshTracker X1 and a bring-up app (blinky with a safety net).
+> Work in progress. The relay works (checked on the SenseCAP MeshTracker X1); the user interface (LED patterns, button clicks, sounds for relay events) and battery handling are not implemented yet.
 
 ## Compatibility
 
