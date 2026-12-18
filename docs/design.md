@@ -62,14 +62,14 @@ flowchart LR
 
 ### 2.1 States
 
-| State         | Meaning                                                 | Downstream                 | Upstream                                        |
-|---------------|---------------------------------------------------------|----------------------------|-------------------------------------------------|
-| `ADVERTISING` | Waiting for a bike computer                             | Advertising                | Nothing                                         |
-| `SCANNING`    | Bike computer connected; looking for the phone          | Connected, not advertising | Scanning                                        |
-| `CONNECTING`  | Connecting to a candidate, discovering, subscribing     | Connected                  | Connecting                                      |
-| `RELAYING`    | Forwarding heart rate                                   | Connected                  | Subscribed, notifications arriving              |
-| `NO_SIGNAL`   | Connected on both sides, but notifications have stopped | Connected                  | Subscribed, no notification for 5 s *(initial)* |
-| `HOLDING`     | Bike computer gone; keeping the phone for a while       | Advertising                | Subscribed, notifications dropped               |
+| State         | Meaning                                                 | Downstream                 | Upstream                                         |
+|---------------|---------------------------------------------------------|----------------------------|--------------------------------------------------|
+| `ADVERTISING` | Waiting for a bike computer                             | Advertising                | Nothing                                          |
+| `SCANNING`    | Bike computer connected; looking for the phone          | Connected, not advertising | Scanning                                         |
+| `CONNECTING`  | Connecting to a candidate, discovering, subscribing     | Connected                  | Connecting                                       |
+| `RELAYING`    | Forwarding heart rate                                   | Connected                  | Subscribed, notifications arriving               |
+| `NO_SIGNAL`   | Connected on both sides, but notifications have stopped | Connected                  | Subscribed, no notification for 15 s *(initial)* |
+| `HOLDING`     | Bike computer gone; keeping the phone for a while       | Advertising                | Subscribed, notifications dropped                |
 
 ### 2.2 Transitions
 
@@ -80,7 +80,7 @@ stateDiagram-v2
     SCANNING --> CONNECTING: candidate found
     CONNECTING --> RELAYING: subscribed
     CONNECTING --> SCANNING: no HRS / failure / 10 s timeout
-    RELAYING --> NO_SIGNAL: no notification for 5 s
+    RELAYING --> NO_SIGNAL: no notification for 15 s
     NO_SIGNAL --> RELAYING: notification received
     RELAYING --> SCANNING: upstream lost / rescan
     NO_SIGNAL --> SCANNING: upstream lost / rescan
@@ -105,7 +105,7 @@ stateDiagram-v2
 | Subscribed to 0x2A37                            | `CONNECTING`                          | `RELAYING`; the no-signal time starts from now                                                      |
 | No HRS, discovery or subscription failed        | `CONNECTING`                          | Disconnect, skip this peer for 60 s, `SCANNING`                                                     |
 | `CONNECTING` not finished within 10 s           | `CONNECTING`                          | Cancel the connection, skip this peer for 60 s, `SCANNING`                                          |
-| No notification for 5 s                         | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                               |
+| No notification for 15 s                        | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                               |
 | Notification received                           | `NO_SIGNAL`                           | `RELAYING`                                                                                          |
 | Upstream lost                                   | `RELAYING`, `NO_SIGNAL`               | `SCANNING`                                                                                          |
 | Upstream lost                                   | `HOLDING`                             | `ADVERTISING`. Stop the hold timer; do not look for upstream                                        |
@@ -122,6 +122,7 @@ Rules for every transition:
 
 - When either link is lost, queued measurements are dropped (FR-105).
 - `NO_SIGNAL` is for display only and never causes a disconnection (FR-106). Some apps stop notifying while they are not measuring.
+- The no-signal time is three notification intervals of the slowest app seen: HeartCast notifies about every 5 s (AirHRM about every 1 s; MeshTracker X1, 2026-12-18). One lost notification must not switch to `NO_SIGNAL`.
 - The no-signal time is measured from the last notification, or from entering `RELAYING` if none has arrived since. Entering `RELAYING` never leads straight to `NO_SIGNAL`.
 
 ### 2.3 Typical sequence
@@ -272,7 +273,7 @@ The body often blocks the signal on a bike (phone in a pocket, computer on the h
 | Up to 8 *(initial)* notifications wait to be sent. When full, the oldest one is dropped.                                                                | FR-104         |
 | A notification that cannot be sent because the BLE stack is out of buffers is retried a few times, then dropped.                                        | FR-104         |
 | When either link is lost, waiting notifications are dropped and pending retries cancelled.                                                              | FR-105         |
-| The time of the last notification is kept; 5 s *(initial)* without one means `NO_SIGNAL`.                                                               | FR-106         |
+| The time of the last notification is kept; 15 s *(initial)* without one means `NO_SIGNAL`.                                                              | FR-106         |
 | Every drop and send error is counted by reason (section 8).                                                                                             | FR-603         |
 
 What real phone apps send, as observed on hardware, is recorded in the board documents (for example [XIAO nRF52840](boards/xiao_ble.md#hardware-checks)).
@@ -401,7 +402,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Connecting timeout                      | 10 s                    | 4.2     |
 | Skip time for a failed candidate        | 60 s                    | 4.1     |
 | Hold time after downstream is lost      | 60 s                    | 2.2     |
-| No-signal time                          | 5 s                     | 2.1     |
+| No-signal time                          | 15 s                    | 2.1     |
 | Auto power off time                     | 10 min                  | 7.2     |
 | Forwarding queue size                   | 8                       | 5       |
 | Candidate signal threshold              | −65 dBm                 | 4.1     |
