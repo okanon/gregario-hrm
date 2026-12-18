@@ -53,8 +53,18 @@ LOG_MODULE_REGISTER(relay, CONFIG_APP_LOG_LEVEL);
 #define SEND_RETRY_MAX 3
 
 /* A sent notification normally completes within a few connection events.
- * If the completion never comes on a live link, send the next one anyway. */
+ * If the completion has not come after this, one more may be sent. */
 #define TX_GUARD_MS 1000
+
+/*
+ * Notifications handed to the stack and not completed yet. Normally 1;
+ * the guard allows a second one, never more, so with
+ * CONFIG_BT_ATT_TX_COUNT=5 at least 3 ATT buffers stay free for upstream
+ * requests and downstream responses (detailed design section 6).
+ */
+#define TX_INFLIGHT_MAX 2
+BUILD_ASSERT(CONFIG_BT_ATT_TX_COUNT >= TX_INFLIGHT_MAX + 3,
+	     "keep at least 3 ATT buffers free next to the notifications in flight");
 
 /* Relay check period: no-signal state (detailed design section 10). */
 #define RELAY_CHECK_MS 1000
@@ -98,9 +108,16 @@ static atomic_t cp_busy;
 /* k_uptime_get_32() of the last upstream notification (set by the
  * notification callback). */
 static atomic_t last_rx;
-/* A downstream notification is waiting for its completion (cleared by the
- * completion callback). */
+/* Downstream notifications in flight (0..TX_INFLIGHT_MAX). Incremented
+ * only on relay_wq; decremented by the completion callback and on a send
+ * error; reset to 0 when downstream is lost. Never below 0. */
 static atomic_t tx_inflight;
+/* Changes when downstream is lost, so a completion for a notification of
+ * an earlier connection is ignored instead of decrementing the count. */
+static atomic_t tx_gen;
+/* The guard expired with one notification in flight: a second may go
+ * (relay_wq only). */
+static bool tx_stalled;
 
 /* State machine data, touched only on relay_wq. */
 static struct bt_conn *down_conn;
@@ -248,9 +265,39 @@ static void fwd_flush(bool down_lost)
 	send_retries = 0;
 	(void)k_work_cancel_delayable(&send_work);
 	if (down_lost) {
+		/* The stack frees every buffer of the lost link and reports no
+		 * completion for them. */
+		atomic_inc(&tx_gen);
 		atomic_clear(&tx_inflight);
+		tx_stalled = false;
 		(void)k_work_cancel_delayable(&tx_guard_work);
 	}
+}
+
+/* Decrement the in-flight count, never below 0. Any thread. */
+static void tx_inflight_dec(void)
+{
+	atomic_val_t v;
+
+	do {
+		v = atomic_get(&tx_inflight);
+		if (v <= 0) {
+			return;
+		}
+	} while (!atomic_cas(&tx_inflight, v, v - 1));
+}
+
+/* Whether another notification may be handed to the stack (relay_wq). */
+static bool tx_may_send(void)
+{
+	atomic_val_t n = atomic_get(&tx_inflight);
+
+	if (n == 0) {
+		tx_stalled = false;
+		return true;
+	}
+	/* One stuck past the guard: allow exactly one more. */
+	return n < TX_INFLIGHT_MAX && tx_stalled;
 }
 
 static void enter_relaying(void)
@@ -270,12 +317,13 @@ static void send_handler(struct k_work *work)
 
 	while (true) {
 		/*
-		 * One notification at a time. bt_gatt_notify_cb() waits for a
-		 * free ATT buffer when called from this thread (Zephyr 4.4.2,
-		 * bt_att_chan_create_pdu() uses K_FOREVER outside the system
-		 * work queue), so never queue more than one in the stack.
+		 * bt_gatt_notify_cb() waits for a free ATT buffer when called
+		 * from this thread (Zephyr 4.4.2, bt_att_chan_create_pdu() uses
+		 * K_FOREVER outside the system work queue), so the number in
+		 * flight is capped. Waiting items stay in fwd_q (drop-oldest);
+		 * the notification callback (BT RX thread) never waits.
 		 */
-		if (atomic_get(&tx_inflight)) {
+		if (!tx_may_send()) {
 			return;
 		}
 
@@ -300,8 +348,9 @@ static void send_handler(struct k_work *work)
 			continue;
 		}
 
-		atomic_set(&tx_inflight, 1);
-		err = downstream_notify(down_conn, slot.data, slot.len);
+		atomic_inc(&tx_inflight);
+		err = downstream_notify(down_conn, slot.data, slot.len,
+					(void *)(uintptr_t)atomic_get(&tx_gen));
 		if (err == 0) {
 			char hex[HEX_STR_LEN(FWD_MAX_LEN)];
 
@@ -314,13 +363,18 @@ static void send_handler(struct k_work *work)
 				LOG_DBG("forwarded: %s", hex);
 			}
 			slot_full = false;
-			k_work_reschedule_for_queue(&relay_wq, &tx_guard_work,
-						    K_MSEC(TX_GUARD_MS));
+			/* The guard measures the oldest notification in flight:
+			 * started only when the first one goes. */
+			if (atomic_get(&tx_inflight) == 1) {
+				k_work_reschedule_for_queue(&relay_wq, &tx_guard_work,
+							    K_MSEC(TX_GUARD_MS));
+			}
 			/* relay_down_sent() continues with the next item. */
 			return;
 		}
 
-		atomic_clear(&tx_inflight);
+		/* Not handed to the stack: no completion follows. */
+		tx_inflight_dec();
 
 		if (err == -ENOMEM && ++send_retries < SEND_RETRY_MAX) {
 			k_work_reschedule_for_queue(&relay_wq, &send_work, K_MSEC(SEND_RETRY_MS));
@@ -340,17 +394,36 @@ static void send_handler(struct k_work *work)
 
 static void tx_guard_handler(struct k_work *work)
 {
+	atomic_val_t n = atomic_get(&tx_inflight);
+
 	ARG_UNUSED(work);
 
-	if (atomic_cas(&tx_inflight, 1, 0)) {
-		LOG_WRN("no completion for the last notification, sending on");
+	/*
+	 * The guard does not decrement: the buffer is still held by the stack
+	 * until the completion or the disconnect, and counting it as free
+	 * would let more than TX_INFLIGHT_MAX pile up on a dying link.
+	 */
+	if (n == 0) {
+		return;
+	}
+	if (n < TX_INFLIGHT_MAX) {
+		LOG_WRN("no completion for the last notification, allowing one more");
+		tx_stalled = true;
 		k_work_schedule_for_queue(&relay_wq, &send_work, K_NO_WAIT);
+	} else {
+		/* Wait for a completion or the disconnect; fwd_q drops the
+		 * oldest meanwhile. */
+		LOG_WRN("%ld notifications without completion, waiting", (long)n);
 	}
 }
 
-void relay_down_sent(void)
+void relay_down_sent(void *gen)
 {
-	atomic_clear(&tx_inflight);
+	if ((atomic_val_t)(uintptr_t)gen != atomic_get(&tx_gen)) {
+		/* From a connection that is gone; the count was reset. */
+		return;
+	}
+	tx_inflight_dec();
 	(void)k_work_schedule_for_queue(&relay_wq, &send_work, K_NO_WAIT);
 }
 

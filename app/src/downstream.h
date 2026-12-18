@@ -39,11 +39,12 @@ bool downstream_subscribed(struct bt_conn *conn);
 
 /**
  * Send a Heart Rate Measurement notification to conn only (never to all
- * peers), unchanged.
+ * peers), unchanged. relay_down_sent(user_data) is called when it is sent.
  *
  * @return 0, or the error of bt_gatt_notify() (-ENOMEM: out of buffers,
  *         -ENOTCONN: link gone).
  */
-int downstream_notify(struct bt_conn *conn, const uint8_t *data, uint16_t len);
+int downstream_notify(struct bt_conn *conn, const uint8_t *data, uint16_t len,
+		      void *user_data);
 
 #endif /* DOWNSTREAM_H_ */

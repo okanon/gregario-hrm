@@ -188,8 +188,8 @@ flowchart TD
     put -- "full" --> old["Drop oldest, count 'queue full',<br/>then put"]
     put --> kick["Submit send work on relay_wq"]
     old --> kick
-    kick --> busy{"Previous notification<br/>completed?"}
-    busy -- no --> waitc["Wait for its completion callback<br/>(or the 1 s guard)"]
+    kick --> busy{"In flight: 0,<br/>or 1 past the 1 s guard?"}
+    busy -- no --> waitc["Wait for a completion callback<br/>or the disconnect"]
     busy -- yes --> slot{"Send slot empty?"}
     slot -- no --> len
     slot -- yes --> take["Move one item from fwd_q to the slot"]
@@ -208,7 +208,13 @@ flowchart TD
 - **Item**: `struct fwd_item { uint8_t len; uint8_t data[20]; }` *(proposed)*. 20 bytes is the largest notification at ATT MTU 23.
 - **Two length checks**: the callback drops data longer than the buffer (20 bytes); the sender drops an item longer than the downstream ATT MTU − 3. With the MTU capped at 23 (C-04) neither should trigger; both stay so that a later MTU change cannot truncate data. Both count as "too long".
 - **Queue overflow**: the callback does `k_msgq_put(K_NO_WAIT)`; on `-ENOMSG` it removes one item with `k_msgq_get(K_NO_WAIT)` and puts again. The callback never waits.
-- **One notification in flight**: in Zephyr 4.4.2, `bt_gatt_notify_cb()` called from a thread other than the system work queue waits for a free ATT buffer (`K_FOREVER` in `bt_att_chan_create_pdu()`, `subsys/bluetooth/host/att.c`); it does not return `-ENOMEM` when the pool is empty. The pool (`CONFIG_BT_ATT_TX_COUNT=3`) is shared by both links. So `relay_wq` sends the next notification only after the completion callback (`func` of `bt_gatt_notify_params`, run on the system work queue) of the previous one. The stack does not call it when the link is gone, so a downstream disconnect clears the in-flight flag, and a 1 s guard clears it on a live link if the callback never comes. Notifications arrive at most about once a second, so one at a time is enough. The `-ENOMEM` retry stays for other failures of the same kind.
+- **Notifications in flight**: in Zephyr 4.4.2, `bt_gatt_notify_cb()` called from a thread other than the system work queue waits for a free ATT buffer (`K_FOREVER` in `bt_att_chan_create_pdu()`, `subsys/bluetooth/host/att.c`); it does not return `-ENOMEM` when the pool is empty. The pool is shared by both links: upstream requests (discovery, subscription, Control Point) and downstream responses use it too, and a response waits up to 30 s for a buffer in the Bluetooth RX thread. So the number of notifications handed to the stack is capped:
+    - Normally one at a time: the next goes after the completion callback (`func` of `bt_gatt_notify_params`, run on the system work queue).
+    - If the oldest has no completion after 1 s (the guard), one more may go, never a third. The guard does not count the stuck one as free: its buffer stays held until its completion or the disconnect.
+    - The count goes down on the completion callback and when `bt_gatt_notify_cb()` returns an error, never below 0. It is reset to 0 when downstream is lost: the stack frees those buffers and reports no completion. A generation number, passed as the callback's `user_data` and changed on each reset, makes a late completion from an old connection leave the count alone.
+    - Only `relay_wq` increments the count and waits; items wait in `fwd_q` (drop-oldest). The notification callback in the RX thread never waits.
+    - `CONFIG_BT_ATT_TX_COUNT=5` keeps at least 3 buffers free next to 2 notifications in flight (a `BUILD_ASSERT` in `relay.c`).
+    - Notifications come at most about once a second, so this never limits normal forwarding. The `-ENOMEM` retry stays for other failures of the same kind.
 - **Send slot**: one item moved out of the queue before sending. `k_msgq` has no way to push back to the head, and leaving the head in place with `k_msgq_peek()` would race with the overflow handling above.
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
@@ -299,17 +305,17 @@ sequenceDiagram
 
 All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in the same thread as the state machine. Durations tuned on hardware are listed only in the [design, section 9](design.md#9-tunable-values); the others are internal and given here.
 
-| Timer                   | Duration    | Started                  | Cancelled                                   |
-|-------------------------|-------------|--------------------------|---------------------------------------------|
-| Downstream subscription | design 9    | Downstream connected     | Downstream subscribed, downstream lost      |
-| Connecting              | design 9    | `CONNECTING` entered     | Subscribed, upstream gone                   |
-| Hold                    | design 9    | `HOLDING` entered        | Downstream connected, upstream gone, rescan |
-| Relay check             | 1 s period  | Downstream connected     | Downstream lost                             |
-| Fast advertising        | design 9    | Advertising started fast | Advertising stopped                         |
-| Send retry              | 20 ms       | `-ENOMEM` from notify    | Any disconnect                              |
-| Send completion guard   | 1 s         | Notification sent        | Completion callback, downstream lost        |
-| Diagnostics output      | 60 s period | Start                    | —                                           |
-| Liveness mark *(open)*  | 1 s period  | `relay_wq` started       | —                                           |
+| Timer                   | Duration    | Started                           | Cancelled                                                          |
+|-------------------------|-------------|-----------------------------------|--------------------------------------------------------------------|
+| Downstream subscription | design 9    | Downstream connected              | Downstream subscribed, downstream lost                             |
+| Connecting              | design 9    | `CONNECTING` entered              | Subscribed, upstream gone                                          |
+| Hold                    | design 9    | `HOLDING` entered                 | Downstream connected, upstream gone, rescan                        |
+| Relay check             | 1 s period  | Downstream connected              | Downstream lost                                                    |
+| Fast advertising        | design 9    | Advertising started fast          | Advertising stopped                                                |
+| Send retry              | 20 ms       | `-ENOMEM` from notify             | Any disconnect                                                     |
+| Send completion guard   | 1 s         | First notification in flight sent | Downstream lost (on expiry with nothing in flight it does nothing) |
+| Diagnostics output      | 60 s period | Start                             | —                                                                  |
+| Liveness mark *(open)*  | 1 s period  | `relay_wq` started                | —                                                                  |
 
 - The relay check covers the no-signal state and the heart rate sounds (section 6).
 - Auto power off is not a relay timer: `power_poll()` measures it on the main thread (11.4).
@@ -395,6 +401,7 @@ flowchart TD
 | `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                        | C-04                                                                                                                                                               |
 | `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                        | ATT MTU 23 + L2CAP header 4                                                                                                                                        |
 | `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)               | C-04                                                                                                                                                               |
+| `CONFIG_BT_ATT_TX_COUNT`                                     | 5                         | ATT buffers shared by both links: 2 notifications in flight at most, 3 left for requests and responses (section 6)                                                 |
 | `CONFIG_BT_PRIVACY`                                          | n                         | Fixed address (FR-202)                                                                                                                                             |
 | `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                     | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)      |
 | `CONFIG_BT_SETTINGS`                                         | not set                   | No bonding                                                                                                                                                         |
@@ -434,16 +441,17 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 
 ### 12.3 Checked in CI *(planned)*
 
-From the final `.config` of every board: `CONFIG_WATCHDOG=y`, `CONFIG_RESET_ON_FATAL_ERROR=y`, `CONFIG_REBOOT=y`, `CONFIG_UART_LINE_CTRL=y`, `CONFIG_NRF_APPROTECT_LOCK` not set; with Bluetooth: `CONFIG_BT_SMP` not set, `CONFIG_BT_L2CAP_TX_MTU=23`, `CONFIG_BT_BUF_ACL_RX_SIZE=27`, `CONFIG_BT_GATT_AUTO_UPDATE_MTU` not set. Plus the UF2 range and size checks ([architecture, 9](architecture.md#9-build-and-release)).
+From the final `.config` of every board: `CONFIG_WATCHDOG=y`, `CONFIG_RESET_ON_FATAL_ERROR=y`, `CONFIG_REBOOT=y`, `CONFIG_UART_LINE_CTRL=y`, `CONFIG_NRF_APPROTECT_LOCK` not set; with Bluetooth: `CONFIG_BT_SMP` not set, `CONFIG_BT_L2CAP_TX_MTU=23`, `CONFIG_BT_BUF_ACL_RX_SIZE=27`, `CONFIG_BT_GATT_AUTO_UPDATE_MTU` not set, `CONFIG_BT_ATT_TX_COUNT=5`. Plus the UF2 range and size checks ([architecture, 9](architecture.md#9-build-and-release)).
 
 ## 13. Resource budget
 
-| Resource            | Budget                                              | Now                              |
-|---------------------|-----------------------------------------------------|----------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107) | about 50 KiB (without Bluetooth) |
-| `relay_wq` stack    | Measured, start 2048 bytes                          | —                                |
-| Connection slots    | 2                                                   | —                                |
-| Forwarding queue    | 8 × 21 bytes                                        | —                                |
+| Resource            | Budget                                                | Now                              |
+|---------------------|-------------------------------------------------------|----------------------------------|
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)   | about 50 KiB (without Bluetooth) |
+| `relay_wq` stack    | Measured, start 2048 bytes                            | —                                |
+| Connection slots    | 2                                                     | —                                |
+| Forwarding queue    | 8 × 21 bytes                                          | —                                |
+| ATT buffers         | 5, shared; at most 2 used by downstream notifications | —                                |
 
 The size is checked after each stage of section 14, and reported if it approaches the limit.
 
