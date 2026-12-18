@@ -15,6 +15,16 @@ module = APP
 module-str = gregario-hrm
 source "subsys/logging/Kconfig.template.log_config"
 
+config APP_MELODY_FILE
+	string "Power on and power off melody file"
+	default "src/melodies/default.h"
+	help
+	  Header that defines melody_power_on[] and melody_power_off[]
+	  (see src/melodies/default.h). Relative to the app directory, or an
+	  absolute path. Files under src/melodies/local/ are ignored by git,
+	  for melodies that must not be committed. buzzer.c enforces the
+	  limits whatever the file contains.
+
 config APP_CLICK_DECIDE_MS
 	int "Click decision time (ms)"
 	default 350

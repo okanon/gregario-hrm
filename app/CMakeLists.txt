@@ -18,3 +18,14 @@ target_sources(app PRIVATE
 	src/ui.c
 	src/button.c
 )
+
+# Power on and power off melodies (CONFIG_APP_MELODY_FILE): relative to
+# this directory or absolute. Melody files include "notes.h" from
+# src/melodies wherever they are.
+cmake_path(ABSOLUTE_PATH CONFIG_APP_MELODY_FILE
+	BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE app_melody_file)
+if(NOT EXISTS ${app_melody_file})
+	message(FATAL_ERROR "CONFIG_APP_MELODY_FILE not found: ${app_melody_file}")
+endif()
+target_compile_definitions(app PRIVATE APP_MELODY_FILE="${app_melody_file}")
+target_include_directories(app PRIVATE src/melodies)
