@@ -74,6 +74,12 @@ Pressing the button while USB is already connected does not reset the chip. The 
 - **Log gaps**: USB serial logs sometimes miss lines. This is the CDC ACM buffer dropping output, not a reset.
 - **No hang tests**: tests that hang the firmware on purpose are not run on this board. To check a watchdog reset here, stop only the feed while keeping DFU detection running, and agree on it first.
 
+Observed with the reference peers (2026-12-18, not caused by this board):
+
+- BSC100Max: while powering off, it disconnects (`0x13`), reconnects within 1 s and subscribes, then drops a few seconds later (`0x08`). The relay goes `HOLDING` → `RELAYING` → `HOLDING`; this is accepted as is (suppressing it was considered and not done).
+- BSC100Max: after about 90 s without heart rate, it showed 0 for a long time even though notifications were sent again and it stayed connected and subscribed; it recovered by itself (OI-08).
+- AirHRM: the first notification after subscribing can be `04 64` (sensor contact not detected, 100 bpm); it is forwarded unchanged.
+
 ## Hardware checks
 
 | Date       | Firmware                              | What was checked                                                                                                                                                                                                                | Result                                            |
@@ -93,6 +99,11 @@ Pressing the button while USB is already connected does not reset the chip. The 
 | 2026-12-18 | Relay stage 2 (upstream, logged only) | HR app stopped: upstream lost (0x13), back to scanning, reconnects when the app starts again (the iPhone used a new address); bike computer lost: upstream released, advertising again, both links back after it reconnects     | OK                                                |
 | 2026-12-18 | Relay stage 2 (upstream, logged only) | Watchdog inherited at 4 s after a software reset; DFU by 1200 bps touch                                                                                                                                                         | OK                                                |
 | 2026-12-18 | Relay stage 2 (upstream, logged only) | Power cycle stops the watchdog: `wdt=armed(4000ms,err=0)` after power on, `inherited` only after software resets                                                                                                                | OK                                                |
+| 2026-12-18 | Relay stage 3 (`5b358a3`)             | AirHRM (about 1 s) and HeartCast (about 5 s) forwarded byte for byte; the bike computer (BSC100Max) shows the phone's heart rate; received = sent, no drops or send errors over several minutes                                 | OK                                                |
+| 2026-12-18 | Relay stage 3 (`5b358a3`)             | `NO_SIGNAL` after about 15 s without a notification, back to `RELAYING` when they resume; HR app stopped: back to scanning, relaying again when it restarts                                                                     | OK                                                |
+| 2026-12-18 | Relay stage 3 (`5b358a3`)             | Bike computer lost: `HOLDING`, back to `RELAYING` without rescanning when it reconnects; upstream released after 60 s (AirHRM and HeartCast)                                                                                    | OK                                                |
+| 2026-12-18 | Relay stage 3 (`2965aa1`)             | Bike computer powered off while relaying AirHRM: one extra notification allowed after the 1 s guard, no more, then `HOLDING`; DFU by 1200 bps touch                                                                             | OK                                                |
+| 2026-12-18 | Relay stage 3 (`2965aa1`)             | Not tested: Control Point forwarding (neither AirHRM nor HeartCast has 0x2A39)                                                                                                                                                  | —                                                 |
 
 ## References
 

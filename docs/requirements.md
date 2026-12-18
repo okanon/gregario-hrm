@@ -249,12 +249,13 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 ## 8. Open issues
 
-| ID    | Issue                                                                                   |
-|-------|-----------------------------------------------------------------------------------------|
-| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address. |
-| OI-02 | Battery life target (NFR-401).                                                          |
-| OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.           |
-| OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.  |
-| OI-05 | How to choose among several upstream candidates (first found, or strongest signal).     |
-| OI-06 | Whether to use vibration on boards that have it.                                        |
-| OI-07 | Numeric latency target for NFR-303.                                                     |
+| ID    | Issue                                                                                                                                                                            |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address.                                                                                          |
+| OI-02 | Battery life target (NFR-401).                                                                                                                                                   |
+| OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.                                                                                                    |
+| OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.                                                                                           |
+| OI-05 | How to choose among several upstream candidates (first found, or strongest signal).                                                                                              |
+| OI-06 | Whether to use vibration on boards that have it.                                                                                                                                 |
+| OI-07 | Numeric latency target for NFR-303.                                                                                                                                              |
+| OI-08 | Whether to work around bike computers that show 0 for a long time after heart rate came back (BSC100Max, after about 90 s without data), for example by reconnecting downstream. |
