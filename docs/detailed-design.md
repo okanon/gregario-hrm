@@ -51,7 +51,7 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `buzzer` | `void buzzer_power_on(void)`          | `main()`          | Blocks for the tone (about 0.4 s)                                                            |
 | `buzzer` | `void buzzer_power_off(void)`         | `power.c`         | Blocks for the tone (about 0.45 s)                                                           |
 
-Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 30000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
+Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
 
 ### 2.2 Planned *(proposed)*
 
