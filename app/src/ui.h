@@ -1,5 +1,6 @@
 /*
- * User interface: LED patterns for the relay state (docs/design.md 6.2).
+ * User interface: LED patterns for the relay state (docs/design.md 6.2),
+ * button feedback and mute (6.1).
  *
  * Only ui.c drives the LEDs while the firmware runs; power.c switches them
  * off just before System OFF.
@@ -22,5 +23,17 @@ void ui_init(void);
  * SAFETY_POLL_INTERVAL_MS; never blocks.
  */
 void ui_update(enum relay_state rs, enum power_state ps);
+
+/**
+ * Blink blue `count` times to acknowledge a button action, then return to
+ * the state pattern. Call from the main thread.
+ */
+void ui_feedback(uint8_t count);
+
+/** Toggle mute (cleared at power off, not stored). @return true if muted. */
+bool ui_mute_toggle(void);
+
+/** Whether event sounds are muted. Safe from any thread. */
+bool ui_muted(void);
 
 #endif /* UI_H_ */

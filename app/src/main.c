@@ -21,6 +21,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
+#include "button.h"
 #include "buzzer.h"
 #include "power.h"
 #include "relay.h"
@@ -40,6 +41,7 @@ int main(void)
 	uint32_t hb_tick = TICKS_PER_HEARTBEAT;
 
 	ui_init();
+	button_init();
 	buzzer_power_on();
 
 	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
@@ -61,6 +63,7 @@ int main(void)
 
 		enum power_state ps = power_poll();
 
+		button_poll();
 		ui_update(relay_state_get(), ps);
 
 		k_msleep(SAFETY_POLL_INTERVAL_MS);
