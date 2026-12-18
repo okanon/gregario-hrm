@@ -1,5 +1,6 @@
 /*
- * Buzzer: short tones for power on and power off.
+ * Buzzer: tones for power on and power off (blocking), and short event
+ * sounds that play in the background (buzzer_request()).
  *
  * The buzzer is on PWM (devicetree alias "buzzer") and is powered from the
  * sensor rail (sensor_power, P1.07 on the X1), which is kept off otherwise
@@ -18,6 +19,16 @@
 #ifndef BUZZER_H_
 #define BUZZER_H_
 
+#include <stddef.h>
+#include <stdint.h>
+
+/** One tone: frequency (0 for silence) and length. Lengths above 1 s are
+ * cut to 1 s. */
+struct buzzer_tone {
+	uint32_t freq_hz;
+	uint16_t ms;
+};
+
 /**
  * Play the power-on melody (rising C major arpeggio) if this boot is a
  * power on: power-up, wake from System OFF (button or USB), or the hardware
@@ -33,5 +44,14 @@ void buzzer_power_on(void);
  * called from the power-off sequence before the rails are switched off.
  */
 void buzzer_power_off(void);
+
+/**
+ * Play tones in the background, on the system work queue; never blocks.
+ * tones must stay valid until played (static const). A request with a
+ * higher prio than the sound playing replaces it; otherwise the request is
+ * dropped. Nothing plays after buzzer_power_off() has started. Safe from
+ * any thread.
+ */
+void buzzer_request(const struct buzzer_tone *tones, size_t count, uint8_t prio);
 
 #endif /* BUZZER_H_ */

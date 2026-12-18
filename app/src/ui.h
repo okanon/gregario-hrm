@@ -36,4 +36,22 @@ bool ui_mute_toggle(void);
 /** Whether event sounds are muted. Safe from any thread. */
 bool ui_muted(void);
 
+/* Event sounds (docs/design.md 6.3), in priority order: a sound replaces a
+ * lower one that is playing; a lower one is dropped. Low battery comes with
+ * stage 6. */
+enum ui_sound {
+	UI_SOUND_CLICK = 1,
+	UI_SOUND_UNMUTE,
+	UI_SOUND_HR_BACK,
+	UI_SOUND_RELAY_STARTED,
+	UI_SOUND_HR_LOST,
+};
+
+/**
+ * Play an event sound unless muted (UI_SOUND_UNMUTE always plays). Never
+ * blocks; safe from any thread. Power on and power off tones are not event
+ * sounds (buzzer.h).
+ */
+void ui_sound(enum ui_sound sound);
+
 #endif /* UI_H_ */

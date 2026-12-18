@@ -109,11 +109,18 @@ void button_poll(void)
 	case 2:
 		LOG_INF("double click: rescan");
 		ui_feedback(2);
+		ui_sound(UI_SOUND_CLICK);
 		relay_rescan();
 		break;
 	case 3:
 		ui_feedback(3);
-		LOG_INF("triple click: %s", ui_mute_toggle() ? "muted" : "unmuted");
+		if (ui_mute_toggle()) {
+			/* No sound when muting: silence means muted (FR-407). */
+			LOG_INF("triple click: muted");
+		} else {
+			LOG_INF("triple click: unmuted");
+			ui_sound(UI_SOUND_UNMUTE);
+		}
 		break;
 	default:
 		LOG_DBG("%ld clicks ignored", (long)n);
