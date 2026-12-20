@@ -10,7 +10,7 @@ This document describes how the firmware is built inside: source files and inter
 | Detailed design (this document) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-19. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds and the melody file: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button` and `ui` describe existing code. Parts marked *(planned)* belong to the rest of stages 4–6 (diagnostics module, auto power off, Bluetooth shutdown at power off, battery); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-20. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file and the diagnostics module: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui` and `diag` describe existing code. Parts marked *(planned)* belong to the rest of stages 4–6 (auto power off, Bluetooth shutdown at power off, battery); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -32,7 +32,7 @@ app/
     ├── log_format.c        Log lines with aligned module names       (exists)
     ├── button.c/h          Click counting                            (exists)
     ├── ui.c/h              LED patterns, sound requests, mute        (exists)
-    ├── diag.c/h            Counters, periodic log                    (planned)
+    ├── diag.c/h            Counters, periodic log                    (exists)
     └── battery.c/h         Battery measurement                       (planned)
 ```
 
@@ -67,6 +67,9 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                     |
 | `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                         |
 | `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of notifications sent (LED flash)                         |
+| `diag`       | `void diag_init(void)`                                                                      | `main()`                           | Start the counter log, every `DIAG_PERIOD_MS` (60 s) on the system work queue                |
+| `diag`       | `void diag_count(enum diag_counter)`, `uint32_t diag_get(enum diag_counter)`                | Any thread                         | Atomic counters of section 8 of the design                                                   |
+| `diag`       | `void diag_send_error(int err)`, `diag_disconnected(enum diag_link, uint8_t reason)`        | Any thread (`relay_wq` today)      | Send errors by value (4 values, then "other"); disconnections per link with the last reason  |
 | `button`     | `void button_init(void)`, `button_poll(void)`                                               | `main()`; main loop                | Click counting from `sw0` (20 ms timer); the action runs in `button_poll()`                  |
 | `ui`         | `void ui_init(void)`, `ui_update(enum relay_state, enum power_state)`                       | `main()`; main loop                | LED pattern for the state                                                                    |
 | `ui`         | `void ui_feedback(uint8_t count)`, `bool ui_mute_toggle(void)`, `bool ui_muted(void)`       | `button`                           | Button feedback (blue blinks), mute                                                          |
@@ -77,12 +80,11 @@ Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL
 
 ### 2.2 Planned *(proposed, rest of stages 4–6)*
 
-| Module    | Function                                         | Called from                    | Purpose                                                                                                               |
-|-----------|--------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `relay`   | `int relay_shutdown(k_timeout_t timeout)`        | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
-| `diag`    | `void diag_count(enum diag_counter, int detail)` | Any thread                     | Atomic counters (today kept in `relay.c` and logged every 60 s)                                                       |
-| `battery` | `int battery_measure_mv(void)`                   | `battery`'s own delayable work | One measurement                                                                                                       |
-| `power`   | `void power_request_off(enum power_off_reason)`  | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
+| Module    | Function                                        | Called from                    | Purpose                                                                                                               |
+|-----------|-------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `relay`   | `int relay_shutdown(k_timeout_t timeout)`       | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
+| `battery` | `int battery_measure_mv(void)`                  | `battery`'s own delayable work | One measurement                                                                                                       |
+| `power`   | `void power_request_off(enum power_off_reason)` | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
 
 Rules:
 
@@ -413,7 +415,9 @@ flowchart TD
 | `CONFIG_BT_GATT_CLIENT`                                      | y                                   | Upstream subscription                                                                                                                                                          |
 | `CONFIG_BT_GATT_DM`                                          | y                                   | Upstream discovery (NCS)                                                                                                                                                       |
 | `CONFIG_BT_MAX_CONN`                                         | 2                                   |                                                                                                                                                                                |
-| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`                   | Format open (OI-01)                                                                                                                                                            |
+| `CONFIG_BT_DEVICE_NAME`                                      | `"Gregar.io HRM"`                   | Base of the name; `downstream.c` appends the last four hex digits of the identity address at start (FR-206). A build check keeps the advertising data within 31 bytes          |
+| `CONFIG_BT_DEVICE_NAME_DYNAMIC`, `CONFIG_BT_DEVICE_NAME_MAX` | y, 20                               | The name is set at run time (`bt_set_name()`)                                                                                                                                  |
+| `CONFIG_BT_DEVICE_NAME_GATT_WRITABLE`                        | n                                   | Peers cannot rename the device                                                                                                                                                 |
 | `CONFIG_BT_DEVICE_APPEARANCE`                                | Generic Heart Rate Sensor (832)     | Assigned Numbers: category 0x00D, subcategory 0                                                                                                                                |
 | `CONFIG_BT_SMP`                                              | n                                   | Required to cap the MTU at 23 (C-04)                                                                                                                                           |
 | `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                                  | C-04                                                                                                                                                                           |
@@ -466,13 +470,13 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 ## 13. Resource budget
 
-| Resource            | Budget                                                | Now                               |
-|---------------------|-------------------------------------------------------|-----------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)   | 225,816 B, 28.0 % (X1, `8033d62`) |
-| `relay_wq` stack    | Measured, start 2048 bytes                            | 2048, not measured (D-11)         |
-| Connection slots    | 2                                                     | 2                                 |
-| Forwarding queue    | 8 × 21 bytes                                          | 8 × 21 bytes                      |
-| ATT buffers         | 5, shared; at most 2 used by downstream notifications | 5                                 |
+| Resource            | Budget                                                | Now                                |
+|---------------------|-------------------------------------------------------|------------------------------------|
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)   | 230,160 B, 28.5 % (X1, 2026-12-20) |
+| `relay_wq` stack    | Measured, start 2048 bytes                            | 2048, not measured (D-11)          |
+| Connection slots    | 2                                                     | 2                                  |
+| Forwarding queue    | 8 × 21 bytes                                          | 8 × 21 bytes                       |
+| ATT buffers         | 5, shared; at most 2 used by downstream notifications | 5                                  |
 
 The size is checked after each stage of section 14, and reported if it approaches the limit.
 
@@ -488,7 +492,7 @@ The size is checked after each stage of section 14, and reported if it approache
 | 6     | Planned          | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
 | 7     | Planned          | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
 
-Stages 1–3 and stage 4 so far were checked on the product board (MeshTracker X1) instead of the development board, without hang tests; from 2026-12-19 the X1 is the main test board. Stage 4 so far: LED patterns, clicks (gloves not yet tried), relay session sounds; results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
+Stages 1–3 and stage 4 were checked on the product board (MeshTracker X1), without hang tests; from 2026-12-19 the X1 is the main test board. Results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
 
 At every stage:
 

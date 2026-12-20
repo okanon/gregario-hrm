@@ -7,8 +7,8 @@
 <p align="center"><b>HR gregario for your bike computer</b></p>
 
 <p align="center">
-  <a href="https://github.com/okanon/gregario-hrm/actions/workflows/pipeline.yml"><img src="https://img.shields.io/github/actions/workflow/status/okanon/gregario-hrm/pipeline.yml?label=build%20firmware" alt="build firmware"></a>
-  <a href="https://github.com/okanon/gregario-hrm/releases/latest"><img src="https://img.shields.io/github/v/release/okanon/gregario-hrm" alt="latest release"></a>
+  <a href="https://github.com/okanon/gregario-hrm/actions/workflows/pipeline.yml?query=branch%3Amain+event%3Apush"><img src="https://img.shields.io/github/actions/workflow/status/okanon/gregario-hrm/pipeline.yml?branch=main&event=push&label=build%20firmware" alt="build firmware"></a>
+  <a href="https://github.com/okanon/gregario-hrm/releases"><img src="https://img.shields.io/github/v/release/okanon/gregario-hrm?include_prereleases&sort=semver" alt="latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
 
@@ -21,7 +21,7 @@ It exists because some bike computers, while connected to a phone (for example, 
 The data is forwarded unchanged. Gregar.io HRM is built on Zephyr RTOS (nRF Connect SDK) and targets the Seeed XIAO nRF52840 and the SenseCAP MeshTracker X1.
 
 > [!NOTE]
-> Work in progress. The relay works (checked on the SenseCAP MeshTracker X1); the user interface (LED patterns, button clicks, sounds for relay events) and battery handling are not implemented yet.
+> Work in progress. The relay, LED patterns, button clicks and sounds for relay events work (checked on the SenseCAP MeshTracker X1). Auto power off and battery handling are not implemented yet.
 
 ## Compatibility
 
@@ -34,18 +34,20 @@ Status: **Works** — tested end to end; **Partial** — works with limitations 
 
 Any phone app that broadcasts the standard BLE Heart Rate Service should work, so Android apps are expected to work as well.
 
-| Phone  | App       | Heart rate source | Status                      | Firmware | Reported by |
-|--------|-----------|-------------------|-----------------------------|----------|-------------|
-| iPhone | AirHRM    | AirPods Pro 3     | Tried (receiving side only) | -        | maintainer  |
-| iPhone | HeartCast | AirPods Pro 3     | Tried (receiving side only) | -        | maintainer  |
+| Phone  | App       | Heart rate source | Status | Firmware | Reported by |
+|--------|-----------|-------------------|--------|----------|-------------|
+| iPhone | AirHRM    | AirPods Pro 3     | Works  | v0.1.0   | maintainer  |
+| iPhone | HeartCast | AirPods Pro 3     | Works  | v0.1.0   | maintainer  |
 
 ### Bike computers
 
 Bike computers that support standard BLE heart rate sensors should work.
 
-| Bike computer      | Status         | Firmware | Reported by |
-|--------------------|----------------|----------|-------------|
-| iGPSPORT BSC100Max | Not tested yet | -        | -           |
+| Bike computer      | Status | Firmware | Reported by |
+|--------------------|--------|----------|-------------|
+| iGPSPORT BSC100Max | Works  | v0.1.0   | maintainer  |
+
+BSC100Max: after about 90 s without heart rate (for example while switching phone apps), it can show 0 for a while before it shows heart rate again.
 
 ## Boards
 
