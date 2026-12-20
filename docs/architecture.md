@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) and diagnostics (`diag.c`). Not yet: auto power off and battery handling. Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), and Bluetooth shutdown and auto power off before System OFF. Not yet: battery handling. Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -305,9 +305,9 @@ stateDiagram-v2
 ```
 
 - **Running**: the application runs. Unused parts are off.
-- **System OFF**: the nRF52840 is off. Before entering, the firmware turns the LED and unused parts off and sets the button pin to wake the chip. *(Planned: disconnect BLE first, FR-502.)*
+- **System OFF**: the nRF52840 is off. Before entering, the firmware disconnects both BLE links (FR-502), turns the LED and unused parts off and sets the button pin to wake the chip.
 - **DFU**: the UF2 bootloader runs.
-- Entering System OFF is not allowed while USB powered (FR-505). On boards without a user button, System OFF is entered only by the planned automatic paths.
+- Entering System OFF is not allowed while USB powered (FR-505). Boards without a user button never enter System OFF: nothing could turn them on again except a reset or USB.
 
 ## 8. Repository layout
 

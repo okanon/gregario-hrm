@@ -10,7 +10,7 @@ This document describes how the firmware is built inside: source files and inter
 | Detailed design (this document) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file and the diagnostics module: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui` and `diag` describe existing code. Parts marked *(planned)* belong to the rest of stages 4–6 (auto power off, Bluetooth shutdown at power off, battery); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-20. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui` and `diag` describe existing code. Parts marked *(planned)* belong to stages 5–6 (battery); their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -45,49 +45,49 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 
 ### 2.1 Existing
 
-| Module       | Function                                                                                    | Called from                        | Notes                                                                                        |
-|--------------|---------------------------------------------------------------------------------------------|------------------------------------|----------------------------------------------------------------------------------------------|
-| `safety`     | `void safety_poll(void)`                                                                    | Main loop, 100 ms                  | Feeds the watchdog, checks DFU requests (button, 1200 bps). Does not return on a DFU request |
-| `safety`     | `const char *safety_wdt_status(void)`                                                       | Main loop only                     | `armed(...)`, `inherited(...)` or `off(err=...)`; static buffer                              |
-| `safety`     | `bool safety_usb_powered(void)`                                                             | Any thread                         | Reads `POWER.USBREGSTATUS.VBUSDETECT`                                                        |
-| `safety`     | `uint32_t safety_reset_reason(void)`                                                        | Any thread                         | `RESETREAS` read and cleared once in `SYS_INIT`; 0 means power-up                            |
-| `safety`     | `void safety_enter_dfu(void)`                                                               | Any thread                         | Writes `0x57` to GPREGRET and reboots. Does not return                                       |
-| `power`      | `enum power_state power_poll(void)`                                                         | Main loop                          | Returns `POWER_OFF_PENDING` while waiting for release; does not return once powering off     |
-| `buzzer`     | `void buzzer_power_on(void)`                                                                | `main()`                           | Blocks for the tone (about 0.4 s)                                                            |
-| `buzzer`     | `void buzzer_power_off(void)`                                                               | `power.c`                          | Blocks for the tone (about 0.45 s)                                                           |
-| `relay`      | `int relay_init(void)`                                                                      | `main()`                           | Start `relay_wq`; Bluetooth and advertising start on it                                      |
-| `relay`      | `enum relay_state relay_state_get(void)`, `relay_state_name()`                              | Any thread                         | Current state, read atomically                                                               |
-| `relay`      | `int relay_post(const struct relay_evt *evt)`                                               | `upstream`, `downstream` callbacks | Hand an event to `relay_wq`; `-ENOMSG` and counted when the queue is full                    |
-| `relay`      | `void relay_up_notify(const uint8_t *data, uint16_t len)`                                   | Upstream notify callback           | Put a notification into `fwd_q` (section 6)                                                  |
-| `relay`      | `void relay_down_sent(void *gen)`                                                           | Downstream notify completion       | Lower the in-flight count of that generation (section 6)                                     |
-| `relay`      | `enum relay_cp_result relay_cp_request(uint8_t value)`, `void relay_cp_done(uint8_t err)`   | Control Point callbacks            | Section 7                                                                                    |
-| `upstream`   | `int upstream_scan_start(void)`, `upstream_scan_stop(void)`                                 | `relay_wq`                         | Passive scan with candidate filter                                                           |
-| `upstream`   | `int upstream_connect(const bt_addr_le_t *addr, struct bt_conn **conn)`                     | `relay_wq`                         | Create the connection                                                                        |
-| `upstream`   | `int upstream_discover(struct bt_conn *conn)`, `upstream_subscribe(conn, hrs)`              | `relay_wq`                         | HRS discovery and 0x2A37 subscription                                                        |
-| `upstream`   | `int upstream_cp_write(struct bt_conn *conn, uint16_t handle, uint8_t value)`               | `relay_wq`                         | Write the upstream Control Point                                                             |
-| `upstream`   | `void upstream_skip_add(const bt_addr_le_t *addr)`, `upstream_skip_clear(void)`             | `relay_wq`                         | Skip list (8.2)                                                                              |
-| `downstream` | `int downstream_init(void)`, `downstream_adv_start(bool fast)`, `downstream_adv_stop(void)` | `relay_wq`                         | HRS attribute lookup, advertising                                                            |
-| `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                     |
-| `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                         |
-| `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of notifications sent (LED flash)                         |
-| `diag`       | `void diag_init(void)`                                                                      | `main()`                           | Start the counter log, every `DIAG_PERIOD_MS` (60 s) on the system work queue                |
-| `diag`       | `void diag_count(enum diag_counter)`, `uint32_t diag_get(enum diag_counter)`                | Any thread                         | Atomic counters of section 8 of the design                                                   |
-| `diag`       | `void diag_send_error(int err)`, `diag_disconnected(enum diag_link, uint8_t reason)`        | Any thread (`relay_wq` today)      | Send errors by value (4 values, then "other"); disconnections per link with the last reason  |
-| `button`     | `void button_init(void)`, `button_poll(void)`                                               | `main()`; main loop                | Click counting from `sw0` (20 ms timer); the action runs in `button_poll()`                  |
-| `ui`         | `void ui_init(void)`, `ui_update(enum relay_state, enum power_state)`                       | `main()`; main loop                | LED pattern for the state                                                                    |
-| `ui`         | `void ui_feedback(uint8_t count)`, `bool ui_mute_toggle(void)`, `bool ui_muted(void)`       | `button`                           | Button feedback (blue blinks), mute                                                          |
-| `ui`         | `void ui_sound(enum ui_sound)`                                                              | Any thread                         | Request an event sound; mute applied here                                                    |
-| `buzzer`     | `void buzzer_request(tones, count, prio)`                                                   | `ui`                               | Play tones in the background on the system work queue; priority applied here                 |
+| Module       | Function                                                                                    | Called from                        | Notes                                                                                                                                                            |
+|--------------|---------------------------------------------------------------------------------------------|------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `safety`     | `void safety_poll(void)`                                                                    | Main loop, 100 ms                  | Feeds the watchdog, checks DFU requests (button, 1200 bps). Does not return on a DFU request                                                                     |
+| `safety`     | `const char *safety_wdt_status(void)`                                                       | Main loop only                     | `armed(...)`, `inherited(...)` or `off(err=...)`; static buffer                                                                                                  |
+| `safety`     | `bool safety_usb_powered(void)`                                                             | Any thread                         | Reads `POWER.USBREGSTATUS.VBUSDETECT`                                                                                                                            |
+| `safety`     | `uint32_t safety_reset_reason(void)`                                                        | Any thread                         | `RESETREAS` read and cleared once in `SYS_INIT`; 0 means power-up                                                                                                |
+| `safety`     | `void safety_enter_dfu(void)`                                                               | Any thread                         | Writes `0x57` to GPREGRET and reboots. Does not return                                                                                                           |
+| `power`      | `enum power_state power_poll(bool waiting_for_bike)`                                        | Main loop                          | Button and auto power off (`waiting_for_bike`: relay in `ADVERTISING`); returns `POWER_OFF_PENDING` while waiting for release; does not return once powering off |
+| `relay`      | `int relay_shutdown(k_timeout_t timeout)`                                                   | `power`, main thread only          | Disconnect both links (reason `0x15`) and wait for both to be released, up to `timeout`; nothing restarts. Never on `relay_wq` (it would wait for itself)        |
+| `buzzer`     | `void buzzer_power_on(void)`                                                                | `main()`                           | Blocks for the tone (about 0.4 s)                                                                                                                                |
+| `buzzer`     | `void buzzer_power_off(void)`                                                               | `power.c`                          | Blocks for the tone (about 0.45 s)                                                                                                                               |
+| `relay`      | `int relay_init(void)`                                                                      | `main()`                           | Start `relay_wq`; Bluetooth and advertising start on it                                                                                                          |
+| `relay`      | `enum relay_state relay_state_get(void)`, `relay_state_name()`                              | Any thread                         | Current state, read atomically                                                                                                                                   |
+| `relay`      | `int relay_post(const struct relay_evt *evt)`                                               | `upstream`, `downstream` callbacks | Hand an event to `relay_wq`; `-ENOMSG` and counted when the queue is full                                                                                        |
+| `relay`      | `void relay_up_notify(const uint8_t *data, uint16_t len)`                                   | Upstream notify callback           | Put a notification into `fwd_q` (section 6)                                                                                                                      |
+| `relay`      | `void relay_down_sent(void *gen)`                                                           | Downstream notify completion       | Lower the in-flight count of that generation (section 6)                                                                                                         |
+| `relay`      | `enum relay_cp_result relay_cp_request(uint8_t value)`, `void relay_cp_done(uint8_t err)`   | Control Point callbacks            | Section 7                                                                                                                                                        |
+| `upstream`   | `int upstream_scan_start(void)`, `upstream_scan_stop(void)`                                 | `relay_wq`                         | Passive scan with candidate filter                                                                                                                               |
+| `upstream`   | `int upstream_connect(const bt_addr_le_t *addr, struct bt_conn **conn)`                     | `relay_wq`                         | Create the connection                                                                                                                                            |
+| `upstream`   | `int upstream_discover(struct bt_conn *conn)`, `upstream_subscribe(conn, hrs)`              | `relay_wq`                         | HRS discovery and 0x2A37 subscription                                                                                                                            |
+| `upstream`   | `int upstream_cp_write(struct bt_conn *conn, uint16_t handle, uint8_t value)`               | `relay_wq`                         | Write the upstream Control Point                                                                                                                                 |
+| `upstream`   | `void upstream_skip_add(const bt_addr_le_t *addr)`, `upstream_skip_clear(void)`             | `relay_wq`                         | Skip list (8.2)                                                                                                                                                  |
+| `downstream` | `int downstream_init(void)`, `downstream_adv_start(bool fast)`, `downstream_adv_stop(void)` | `relay_wq`                         | HRS attribute lookup, advertising                                                                                                                                |
+| `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                                                                                         |
+| `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                                                                                             |
+| `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of notifications sent (LED flash)                                                                                             |
+| `diag`       | `void diag_init(void)`                                                                      | `main()`                           | Start the counter log, every `DIAG_PERIOD_MS` (60 s) on the system work queue                                                                                    |
+| `diag`       | `void diag_count(enum diag_counter)`, `uint32_t diag_get(enum diag_counter)`                | Any thread                         | Atomic counters of section 8 of the design                                                                                                                       |
+| `diag`       | `void diag_send_error(int err)`, `diag_disconnected(enum diag_link, uint8_t reason)`        | Any thread (`relay_wq` today)      | Send errors by value (4 values, then "other"); disconnections per link with the last reason                                                                      |
+| `button`     | `void button_init(void)`, `button_poll(void)`                                               | `main()`; main loop                | Click counting from `sw0` (20 ms timer); the action runs in `button_poll()`                                                                                      |
+| `ui`         | `void ui_init(void)`, `ui_update(enum relay_state, enum power_state)`                       | `main()`; main loop                | LED pattern for the state                                                                                                                                        |
+| `ui`         | `void ui_feedback(uint8_t count)`, `bool ui_mute_toggle(void)`, `bool ui_muted(void)`       | `button`                           | Button feedback (blue blinks), mute                                                                                                                              |
+| `ui`         | `void ui_sound(enum ui_sound)`                                                              | Any thread                         | Request an event sound; mute applied here                                                                                                                        |
+| `buzzer`     | `void buzzer_request(tones, count, prio)`                                                   | `ui`                               | Play tones in the background on the system work queue; priority applied here                                                                                     |
 
 Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
 
 ### 2.2 Planned *(proposed, rest of stages 4–6)*
 
-| Module    | Function                                        | Called from                    | Purpose                                                                                                               |
-|-----------|-------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `relay`   | `int relay_shutdown(k_timeout_t timeout)`       | `power`, main thread only      | Disconnect both links and wait for completion, up to `timeout`. Never called on `relay_wq` (it would wait for itself) |
-| `battery` | `int battery_measure_mv(void)`                  | `battery`'s own delayable work | One measurement                                                                                                       |
-| `power`   | `void power_request_off(enum power_off_reason)` | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread                                     |
+| Module    | Function                                        | Called from                    | Purpose                                                                           |
+|-----------|-------------------------------------------------|--------------------------------|-----------------------------------------------------------------------------------|
+| `battery` | `int battery_measure_mv(void)`                  | `battery`'s own delayable work | One measurement                                                                   |
+| `power`   | `void power_request_off(enum power_off_reason)` | Any thread                     | Ask for power off (low battery); `power_poll()` carries it out on the main thread |
 
 Rules:
 
@@ -110,7 +110,7 @@ Priority values are the defaults in the current `.config` (2026-12-17).
 
 - `relay_wq` is lower than the main thread so that long GATT work cannot delay the watchdog feed or DFU detection. It is preemptive so that it never holds the CPU until it yields.
 - `relay_wq` is a dedicated queue (`k_work_queue_start()`), not the system work queue, which NCS and USB already use. Its stack is 2048 bytes (`CONFIG_APP_RELAY_WQ_STACK_SIZE`), not yet measured with `CONFIG_THREAD_ANALYZER` (D-11). The system work queue stack is measured again after Bluetooth is enabled.
-- The main thread never waits on Bluetooth. The one exception *(planned)* is `relay_shutdown()` during power off, bounded to 500 ms, well within the 4 s watchdog.
+- The main thread never waits on Bluetooth. The one exception is `relay_shutdown()` during power off, bounded to 500 ms; the watchdog is fed after it, before the power off melody (at most 2 s).
 - Every power off (button, auto, low battery) runs on the main thread, so `relay_shutdown()` never waits on its own thread (11.4).
 
 ## 4. Event flow
@@ -151,7 +151,7 @@ Event types (`enum relay_evt_type` in `relay.h`):
 | `RELAY_EVT_CP_WRITE`          | `downstream`      | value                                                      |
 | `RELAY_EVT_CP_WRITE_DONE`     | `upstream`        | error (for the log)                                        |
 | `RELAY_EVT_RESCAN`            | `button`          | —                                                          |
-| Shutdown *(planned)*          | `power`           | —                                                          |
+| `RELAY_EVT_SHUTDOWN`          | `power`           | —                                                          |
 | Timer expiries                | `relay_wq` itself | —                                                          |
 
 ## 5. Connections
@@ -338,7 +338,7 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 | Liveness mark *(open, D-07)* | 1 s period  | `relay_wq` started                | —                                                                  |
 
 - The relay check covers the no-signal state and the heart rate lost sound (section 6).
-- Auto power off *(planned)* is not a relay timer: `power_poll()` measures it on the main thread (11.4).
+- Auto power off is not a relay timer: `power_poll()` measures it on the main thread (11.4).
 - The buzzer guard is a `k_timer` (interrupt context), not a work item, so it works even if all threads are stuck (section 11.3).
 
 ## 11. Safety, power and buzzer integration
@@ -349,7 +349,7 @@ All relay timers are `k_work_delayable` on `relay_wq`, so their handlers run in 
 /* As in main.c, without the heartbeat log. */
 for (;;) {
     safety_poll();                      /* watchdog feed, DFU requests */
-    enum power_state ps = power_poll(); /* may not return */
+    enum power_state ps = power_poll(relay_state_get() == RELAY_ADVERTISING); /* may not return */
     button_poll();
     ui_update(relay_state_get(), ps);
     k_msleep(SAFETY_POLL_INTERVAL_MS);
@@ -377,15 +377,16 @@ Proposal: a 1 s delayable work on `relay_wq` stores `k_uptime_get()` in an atomi
 - The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/melodies/default.h`; see [melodies](melodies.md)). They block the main thread, and the power on melody plays before the first watchdog feed, so each is cut at 2 s whatever the file contains.
 - `K_MSEC()` and `MIN()` evaluate their argument more than once: never pass them a call with side effects such as `tone_start()`.
 
-### 11.4 Power off (existing, with the planned BLE step)
+### 11.4 Power off
 
 ```mermaid
 flowchart TD
     a1["Button held 3 s, released"] --> a
-    a2["ADVERTISING without USB<br/>for 10 min (planned)"] --> a
+    a2["ADVERTISING without USB<br/>for 10 min"] --> a
     a3["power_request_off(LOW_BATTERY)<br/>from battery (planned)"] --> a
-    a["power_poll() on the main thread"] --> b["relay_shutdown(500 ms) (planned)<br/>disconnect both links, wait"]
-    b --> c["Stop other sounds, then<br/>power off tone, or low battery sound at cut-off"]
+    a["power_poll() on the main thread"] --> b["relay_shutdown(500 ms)<br/>disconnect both links, wait"]
+    b --> b2["safety_poll(): feed the watchdog"]
+    b2 --> c["Stop other sounds, then<br/>power off tone, or low battery sound at cut-off"]
     c --> d["LEDs off, parts to keep off<br/>switched off or held in reset"]
     d --> e["sw0 as SENSE input<br/>(level that wakes the chip)"]
     e --> f["sys_poweroff()"]
@@ -397,6 +398,8 @@ flowchart TD
     - **Auto power off**: `power_poll()` keeps the time since `relay_state_get() == ADVERTISING && !safety_usb_powered()` became true; any other state or USB power resets it. Unplugging USB while waiting therefore starts the count.
     - **Low battery**: `battery` calls `power_request_off(POWER_OFF_LOW_BATTERY)`, which sets an atomic flag; `power_poll()` acts on it.
 - None of these run on `relay_wq`, so `relay_shutdown()` cannot wait on itself.
+- While shutting down, `relay_wq` handles only the releases of the two links (`handle_evt_shutdown()`): it does not advertise, scan or connect again, and refuses a late downstream connection. A semaphore is given once both references are released.
+- Auto power off waits while the button is held, because a held button would wake the chip at once.
 
 ### 11.5 Battery *(planned)*
 
@@ -453,7 +456,7 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 | `CONFIG_APP_DOWN_SUBSCRIBE_TIMEOUT_MS`                     | Downstream subscription timeout  |
 | `CONFIG_APP_HOLD_MS`                                       | Hold time                        |
 | `CONFIG_APP_NO_SIGNAL_MS`                                  | No-signal time                   |
-| `CONFIG_APP_AUTO_OFF_MIN` *(planned)*                      | Auto power off                   |
+| `CONFIG_APP_AUTO_OFF_MIN`                                  | Auto power off                   |
 | `CONFIG_APP_FWD_QUEUE_LEN`                                 | Forwarding queue size            |
 | `CONFIG_APP_ADV_FAST_MS`, `_SLOW_MS`                       | Advertising intervals            |
 | `CONFIG_APP_ADV_FAST_PERIOD_S`                             | Fast advertising period          |
