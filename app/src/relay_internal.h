@@ -82,6 +82,13 @@ void up_close(void);
 /* The single place where the upstream reference is released. */
 void up_conn_gone(struct bt_conn *conn, uint8_t reason);
 
+/* Power off: stop scanning and the upstream timers, and disconnect the
+ * phone with reason 0x15; up_conn_gone() follows. */
+void up_shutdown(void);
+
+/* Whether the upstream reference is still held. */
+bool up_conn_held(void);
+
 /* Clear the skip list and the pending link failure (manual rescan). */
 void up_clear_skips(void);
 
