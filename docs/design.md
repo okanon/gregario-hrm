@@ -300,15 +300,15 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 ### 6.2 LED
 
-| State                                          | Pattern                                           |
-|------------------------------------------------|---------------------------------------------------|
-| `ADVERTISING`                                  | Blue, slow blink (every 2 s)                      |
-| `SCANNING`, `CONNECTING`                       | Blue, fast blink (every 0.5 s)                    |
-| `RELAYING`                                     | Green, one short flash per forwarded notification |
-| `NO_SIGNAL`                                    | Yellow, fast blink (every 0.5 s)                  |
-| `HOLDING`                                      | Yellow, slow blink (every 2 s)                    |
-| Waiting for button release before power off    | Red, steady                                       |
-| Low battery (below the warning threshold, 7.3) | Red, slow blink *(planned)*                       |
+| State                                          | Pattern                                                 |
+|------------------------------------------------|---------------------------------------------------------|
+| `ADVERTISING`                                  | Blue, slow blink (every 2 s)                            |
+| `SCANNING`, `CONNECTING`                       | Blue, fast blink (every 0.5 s)                          |
+| `RELAYING`                                     | Green, one short flash per forwarded notification       |
+| `NO_SIGNAL`                                    | Yellow, fast blink (every 0.5 s)                        |
+| `HOLDING`                                      | Yellow, slow blink (every 2 s)                          |
+| Waiting for button release before power off    | Red, steady                                             |
+| Low battery (below the warning threshold, 7.3) | Red short flash every 10 s, on top of the state pattern |
 
 - White is never used: the bootloader shows white in DFU (FR-402).
 - Flashes are short (about 50 ms on) to save power (NFR-402).
@@ -318,16 +318,16 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 On a ride the device is in a pocket or a bag, so the buzzer is the main way to learn the state without looking. Only a few sounds are used, because few can be told apart in wind noise.
 
-| Event                                                                        | Sound *(initial)*                        | Status      | Notes                                                                                                             |
-|------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------|
-| Power on (power up, wake from System OFF, reset by hardware)                 | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md)) |
-| Power off                                                                    | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                  |
-| Relay started (first notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                |
-| Heart rate lost (no notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)     |
-| Heart rate back                                                              | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                        |
-| Low battery (below the warning threshold, 7.3)                               | Three low tones                          | Planned     | Every 10 min *(initial)*. At cut-off it replaces the power off tone (7.3)                                         |
-| Double click accepted                                                        | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                   |
-| Mute turned off (triple click)                                               | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                          |
+| Event                                                                        | Sound *(initial)*                        | Status      | Notes                                                                                                                                                                               |
+|------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Power on (power up, wake from System OFF, reset by hardware)                 | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                   |
+| Power off                                                                    | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                    |
+| Relay started (first notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                                                                                  |
+| Heart rate lost (no notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                       |
+| Heart rate back                                                              | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                          |
+| Low battery (below the warning threshold, 7.3)                               | Three 200 ms tones at about 1 kHz        | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md)) |
+| Double click accepted                                                        | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                                                                                     |
+| Mute turned off (triple click)                                               | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                            |
 
 - No sound for bike computer connect and disconnect (the bike computer shows it) or for `HOLDING` (it happens at every stop).
 - Warnings differ by length and count rather than pitch (FR-405).
@@ -373,9 +373,10 @@ sequenceDiagram
 
 - The battery is measured only when needed; the measuring circuit is switched off in between.
 - Two thresholds:
-    - **Warning**: below the warning threshold *(open, D-06; above 3.5 V)*, the device keeps working and warns with the LED and the buzzer (6.2, 6.3), so the rider can finish the ride or charge.
+    - **Warning**: below the warning threshold (3.6 V *(initial, D-06)*, about 20 % left by the X1 curve of ZephCore and Meshtastic), the device keeps working and warns: the low battery sound once (6.3), so that the rider learns it before or during a ride without being disturbed again, and a red flash every 10 s (6.2). The warning stays until USB power is seen.
     - **Cut-off**: at 3.5 V or below, the device powers off through the same steps as 7.1 (FR-504), with the low battery sound in place of the power off tone, so the rider can tell an empty battery from a normal power off.
-- Both thresholds are confirmed by several measurements before acting.
+- Both thresholds are confirmed by several measurements before acting: after the first low reading, the battery is measured again every 10 s, and 3 low readings in a row decide.
+- Nothing is decided on USB power (readings are higher while charging); unplugging starts the count again.
 - Readings near 0 V or at 5 V or above are treated as invalid and cause no action.
 
 ## 8. Diagnostics
@@ -432,21 +433,20 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Fast advertising period                 | 30 s                    | 3.1     |
 | Click decision time                     | 300–400 ms              | 6.1     |
 | Heart rate lost warning: first / repeat | 30 s / 1 min            | 6.3     |
-| Low battery warning threshold           | *(open, D-06)*          | 7.3     |
-| Low battery warning repeat              | 10 min                  | 6.3     |
+| Low battery warning threshold           | 3.6 V *(initial, D-06)* | 7.3     |
 | Low battery cut-off                     | 3.5 V (fixed by FR-504) | 7.3     |
 
 The configuration symbols are listed in the [detailed design](detailed-design.md).
 
 ## 10. Open issues
 
-| ID   | Issue                                                                                              |
-|------|----------------------------------------------------------------------------------------------------|
-| D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3) |
-| D-02 | Click decision time (6.1)                                                                          |
-| D-03 | Buzzer frequency for warnings (6.3)                                                                |
-| D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                         |
-| D-05 | Whether mute also silences the power off tone (6.3)                                                |
-| D-06 | Low battery warning threshold (7.3)                                                                |
+| ID   | Issue                                                                                                                  |
+|------|------------------------------------------------------------------------------------------------------------------------|
+| D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3)                     |
+| D-02 | Click decision time (6.1)                                                                                              |
+| D-03 | Buzzer frequency for warnings (6.3)                                                                                    |
+| D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                                             |
+| D-05 | Whether mute also silences the power off tone (6.3)                                                                    |
+| D-06 | Low battery warning threshold (7.3): 3.6 V initial; check the time from warning to cut-off by running the battery down |
 
 Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).

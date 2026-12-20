@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), and Bluetooth shutdown and auto power off before System OFF. Not yet: battery handling. Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -61,14 +61,14 @@ A board that does not meet these (another SoC, another bootloader, another flash
 
 ### 2.2 Capabilities
 
-| Capability          | Devicetree names                                                                                                                     | Required | Without it                                                                                                                                                                      |
-|---------------------|--------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| RGB LED             | aliases `led-red`, `led-green`, `led-blue`                                                                                           | Yes      | Build error                                                                                                                                                                     |
-| User button         | alias `sw0`                                                                                                                          | No       | No button DFU, no power button, no click actions                                                                                                                                |
-| Buzzer              | alias `buzzer` (PWM) and node label `sensor_power` (power switch)                                                                    | No       | Buzzer calls do nothing                                                                                                                                                         |
-| Built-in battery    | —                                                                                                                                    | No       | Not used by the code. The firmware treats "no USB power" (`safety_usb_powered()` false) as battery operation; a board without a battery reaches it only with an external supply |
-| Battery measurement | node label `vbatt` with compatible `voltage-divider` (`io-channels`, `output-ohms`, `full-ohms`, optional `power-gpios`) *(planned)* | No       | No low battery warning or power off                                                                                                                                             |
-| Parts to keep off   | see the table below                                                                                                                  | No       | Nothing to switch off                                                                                                                                                           |
+| Capability          | Devicetree names                                                                                                         | Required | Without it                                                                                                                                                                      |
+|---------------------|--------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| RGB LED             | aliases `led-red`, `led-green`, `led-blue`                                                                               | Yes      | Build error                                                                                                                                                                     |
+| User button         | alias `sw0`                                                                                                              | No       | No button DFU, no power button, no click actions                                                                                                                                |
+| Buzzer              | alias `buzzer` (PWM) and node label `sensor_power` (power switch)                                                        | No       | Buzzer calls do nothing                                                                                                                                                         |
+| Built-in battery    | —                                                                                                                        | No       | Not used by the code. The firmware treats "no USB power" (`safety_usb_powered()` false) as battery operation; a board without a battery reaches it only with an external supply |
+| Battery measurement | node label `vbatt` with compatible `voltage-divider` (`io-channels`, `output-ohms`, `full-ohms`, optional `power-gpios`) | No       | No low battery warning or power off                                                                                                                                             |
+| Parts to keep off   | see the table below                                                                                                      | No       | Nothing to switch off                                                                                                                                                           |
 
 Parts to keep off: each name is optional. `power.c` drives the listed property to its inactive level at start and before System OFF.
 
@@ -190,7 +190,7 @@ flowchart TB
         safety["safety.c<br/>WDT, DFU, reset cause"]
         power["power.c<br/>power button, System OFF,<br/>unused parts off"]
         buzzer["buzzer.c<br/>tones"]
-        relay["relay, upstream, downstream,<br/>button, ui, diag,<br/>battery (planned)"]
+        relay["relay, upstream, downstream,<br/>button, ui, diag,<br/>battery"]
     end
     subgraph ncs["nRF Connect SDK v3.4.3 / Zephyr 4.4.2"]
         direction LR
@@ -215,20 +215,20 @@ flowchart TB
 
 ### 5.2 Modules
 
-| Module           | Responsibility                                                                                   | Status                    |
-|------------------|--------------------------------------------------------------------------------------------------|---------------------------|
-| `main.c`         | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists                    |
-| `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists                    |
-| `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists                    |
-| `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists                    |
-| `log_format.c`   | Log lines with aligned module names                                                              | Exists                    |
-| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists                    |
-| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists                    |
-| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists                    |
-| `button.c/h`     | Click counting (double and triple click)                                                         | Exists                    |
-| `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists                    |
-| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists                    |
-| `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists (measurement only) |
+| Module           | Responsibility                                                                                   | Status |
+|------------------|--------------------------------------------------------------------------------------------------|--------|
+| `main.c`         | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists |
+| `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists |
+| `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists |
+| `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists |
+| `log_format.c`   | Log lines with aligned module names                                                              | Exists |
+| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists |
+| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists |
+| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists |
+| `button.c/h`     | Click counting (double and triple click)                                                         | Exists |
+| `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists |
+| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists |
+| `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists |
 
 The behavior of each module is in the [design](design.md).
 
@@ -298,7 +298,7 @@ flowchart TD
 stateDiagram-v2
     [*] --> Running: power on
     Running --> SystemOff: battery only, 10 s after start, button held 3 s and released
-    Running --> SystemOff: auto power off / low battery (planned)
+    Running --> SystemOff: auto power off / low battery
     SystemOff --> Running: button press / USB plug-in
     Running --> DFU: USB powered and button 3 s, or 1200 bps touch
     DFU --> Running: UF2 written / eject / timeout

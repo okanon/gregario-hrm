@@ -20,16 +20,16 @@ Roles:
 
 Capabilities are defined in the [architecture](../architecture.md#22-capabilities).
 
-| Capability          | MeshTracker X1  | XIAO nRF52840 |
-|---------------------|-----------------|---------------|
-| RGB LED             | Yes             | Yes           |
-| User button         | Yes             | No            |
-| Buzzer              | Yes             | No            |
-| Built-in battery    | Yes             | No            |
-| Battery measurement | Yes *(planned)* | No            |
-| Parts to keep off   | Yes             | No            |
-| Reset button        | No              | Yes           |
-| Debug port (SWD)    | Not reachable   | Pads          |
+| Capability          | MeshTracker X1 | XIAO nRF52840 |
+|---------------------|----------------|---------------|
+| RGB LED             | Yes            | Yes           |
+| User button         | Yes            | No            |
+| Buzzer              | Yes            | No            |
+| Built-in battery    | Yes            | No            |
+| Battery measurement | Yes            | No            |
+| Parts to keep off   | Yes            | No            |
+| Reset button        | No             | Yes           |
+| Debug port (SWD)    | Not reachable  | Pads          |
 
 ## Adding a board
 
