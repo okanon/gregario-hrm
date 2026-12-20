@@ -34,6 +34,13 @@ int downstream_adv_start(bool fast);
 /** Stop advertising. Not an error if it is not running. */
 int downstream_adv_stop(void);
 
+/**
+ * Device name and identity address as text, for the log. Any thread.
+ *
+ * @return false until downstream_init() has set them.
+ */
+bool downstream_identity(const char **name, const char **addr);
+
 /** Whether conn has enabled 0x2A37 notifications. */
 bool downstream_subscribed(struct bt_conn *conn);
 
