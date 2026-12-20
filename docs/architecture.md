@@ -215,20 +215,20 @@ flowchart TB
 
 ### 5.2 Modules
 
-| Module           | Responsibility                                                                                   | Status  |
-|------------------|--------------------------------------------------------------------------------------------------|---------|
-| `main.c`         | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists  |
-| `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists  |
-| `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists  |
-| `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists  |
-| `log_format.c`   | Log lines with aligned module names                                                              | Exists  |
-| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists  |
-| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists  |
-| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists  |
-| `button.c/h`     | Click counting (double and triple click)                                                         | Exists  |
-| `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists  |
-| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists  |
-| `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Planned |
+| Module           | Responsibility                                                                                   | Status                    |
+|------------------|--------------------------------------------------------------------------------------------------|---------------------------|
+| `main.c`         | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists                    |
+| `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists                    |
+| `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists                    |
+| `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists                    |
+| `log_format.c`   | Log lines with aligned module names                                                              | Exists                    |
+| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists                    |
+| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists                    |
+| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists                    |
+| `button.c/h`     | Click counting (double and triple click)                                                         | Exists                    |
+| `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists                    |
+| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists                    |
+| `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists (measurement only) |
 
 The behavior of each module is in the [design](design.md).
 
