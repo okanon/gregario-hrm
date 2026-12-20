@@ -17,6 +17,7 @@
 
 #include "buzzer.h"
 #include "power.h"
+#include "relay.h"
 #include "safety.h"
 
 #include <zephyr/devicetree.h>
@@ -136,9 +137,28 @@ static void peripherals_off(void)
 	unused_peripherals_off();
 }
 
+/*
+ * USB plugged in after the decision (between here and System OFF, about
+ * 2.5 s at most) is not checked again: the device then enters System OFF
+ * on USB power. It is not locked out: a button press or plugging USB in
+ * again wakes it.
+ */
 static FUNC_NORETURN void power_off(void)
 {
+	int err;
+
 	LOG_INF("powering off");
+
+	/* Disconnect first, so the bike computer notices at once (FR-502). On
+	 * timeout, System OFF stops the radio anyway. */
+	err = relay_shutdown(K_MSEC(POWER_OFF_BT_TIMEOUT_MS));
+	if (err) {
+		LOG_WRN("Bluetooth shutdown not finished (err %d), powering off anyway", err);
+	}
+
+	/* The wait and the melody below block the main loop; feed once in
+	 * between so that each stays well within the watchdog timeout. */
+	safety_poll();
 
 	/* Before the rails go off: the buzzer runs from the sensor rail. */
 	buzzer_power_off();

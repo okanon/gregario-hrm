@@ -11,7 +11,7 @@
  *   HOLDING --downstream connected--> RELAYING
  *   HOLDING --hold time / upstream lost--> ADVERTISING
  *   SCANNING, CONNECTING --downstream lost--> ADVERTISING
- *   Manual rescan: see on_rescan().
+ *   Manual rescan: see on_rescan(). Power off: see on_shutdown().
  *
  * This file holds the state, the downstream connection, the event
  * dispatch and the timers of the state machine. Forwarding and the
@@ -67,6 +67,11 @@ static bool adv_wanted;
 static bool adv_fast;
 /* Starting advertising failed; retried when a connection object is freed. */
 static bool adv_failed;
+
+/* Power off requested (relay_shutdown()): nothing restarts; given once
+ * both links are released. */
+static bool shutting_down;
+static K_SEM_DEFINE(shutdown_sem, 0, 1);
 
 /* Relay session (docs/design.md 2.4), relay_wq only. */
 static bool session_active;
@@ -229,8 +234,14 @@ void relay_enter_relaying(void)
 	relay_set_state(RELAY_RELAYING);
 }
 
+static void shutdown_check(void);
+
 void relay_up_released(void)
 {
+	if (shutting_down) {
+		shutdown_check();
+		return;
+	}
 	if (relay_state_get() == RELAY_HOLDING) {
 		/* Nothing left to hold for the bike computer. */
 		(void)k_work_cancel_delayable(&hold_work);
@@ -430,8 +441,95 @@ void relay_rescan(void)
 	(void)relay_post(&evt);
 }
 
+/* ---------- Shutdown before power off (FR-502) ---------- */
+
+static void shutdown_check(void)
+{
+	if (shutting_down && down_conn == NULL && !up_conn_held()) {
+		LOG_INF("shutdown: both links released");
+		k_sem_give(&shutdown_sem);
+	}
+}
+
+static void down_release(void)
+{
+	(void)k_work_cancel_delayable(&subscribe_timeout_work);
+	(void)k_work_cancel_delayable(&relay_check_work);
+	bt_conn_unref(down_conn);
+	down_conn = NULL;
+	fwd_update_down_ready();
+	fwd_flush(true);
+}
+
+static void on_shutdown(void)
+{
+	int err;
+
+	if (shutting_down) {
+		shutdown_check();
+		return;
+	}
+
+	LOG_INF("shutdown: disconnecting for power off");
+	shutting_down = true;
+	session_end();
+	adv_end();
+	(void)k_work_cancel_delayable(&hold_work);
+	up_shutdown();
+
+	if (down_conn != NULL) {
+		err = bt_conn_disconnect(down_conn, BT_HCI_ERR_REMOTE_POWER_OFF);
+		if (err) {
+			/* -ENOTCONN: already gone, no event follows. */
+			LOG_WRN("shutdown: downstream disconnect returned %d", err);
+			down_release();
+		}
+	}
+
+	shutdown_check();
+}
+
+/* While shutting down, only the releases of the two links are handled:
+ * nothing advertises, scans or connects again. */
+static void handle_evt_shutdown(const struct relay_evt *evt)
+{
+	switch (evt->type) {
+	case RELAY_EVT_DOWN_DISCONNECTED:
+		if (evt->conn == down_conn) {
+			LOG_INF("downstream disconnected (reason 0x%02x)", evt->reason);
+			diag_disconnected(DIAG_LINK_DOWN, evt->reason);
+			down_release();
+		}
+		break;
+	case RELAY_EVT_DOWN_CONNECTED:
+		/* Advertising has stopped; refuse a late connection. */
+		(void)bt_conn_disconnect(evt->conn, BT_HCI_ERR_REMOTE_POWER_OFF);
+		break;
+	case RELAY_EVT_UP_CONNECTED:
+		/* Cancelled (err set) or established just before the cancel:
+		 * up_on_connected() ignores the latter, up_closing is set. */
+		up_on_connected(evt->conn, evt->reason);
+		break;
+	case RELAY_EVT_UP_GONE:
+		up_conn_gone(evt->conn, evt->reason);
+		break;
+	case RELAY_EVT_SHUTDOWN:
+		on_shutdown();
+		break;
+	default:
+		break;
+	}
+
+	shutdown_check();
+}
+
 static void handle_evt(const struct relay_evt *evt)
 {
+	if (shutting_down) {
+		handle_evt_shutdown(evt);
+		return;
+	}
+
 	switch (evt->type) {
 	case RELAY_EVT_DOWN_CONNECTED:
 		on_down_connected(evt->conn);
@@ -469,6 +567,9 @@ static void handle_evt(const struct relay_evt *evt)
 	case RELAY_EVT_RESCAN:
 		on_rescan();
 		break;
+	case RELAY_EVT_SHUTDOWN:
+		on_shutdown();
+		break;
 	}
 }
 
@@ -481,6 +582,9 @@ static void evt_work_handler(struct k_work *work)
 	while (k_msgq_get(&relay_evt_q, &evt, K_NO_WAIT) == 0) {
 		if (bt_ready) {
 			handle_evt(&evt);
+		} else if (evt.type == RELAY_EVT_SHUTDOWN) {
+			/* Bluetooth never started: nothing to disconnect. */
+			k_sem_give(&shutdown_sem);
 		}
 		if (evt.conn != NULL) {
 			bt_conn_unref(evt.conn);
@@ -501,6 +605,19 @@ int relay_post(const struct relay_evt *evt)
 
 	(void)k_work_submit_to_queue(&relay_wq, &evt_work);
 	return 0;
+}
+
+int relay_shutdown(k_timeout_t timeout)
+{
+	struct relay_evt evt = { .type = RELAY_EVT_SHUTDOWN };
+	int err;
+
+	k_sem_reset(&shutdown_sem);
+	err = relay_post(&evt);
+	if (err) {
+		return err;
+	}
+	return k_sem_take(&shutdown_sem, timeout);
 }
 
 /* ---------- Start ---------- */

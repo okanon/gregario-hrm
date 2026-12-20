@@ -72,7 +72,7 @@ static void scan_retry_handler(struct k_work *work)
 
 /* Ask for the upstream link to close. up_conn_gone() follows from a
  * callback, or is called here if the stack refuses. */
-void up_close(void)
+static void up_close_reason(uint8_t reason)
 {
 	int err;
 
@@ -81,7 +81,7 @@ void up_close(void)
 	}
 
 	up_closing = true;
-	err = bt_conn_disconnect(up_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	err = bt_conn_disconnect(up_conn, reason);
 	if (err) {
 		/* -ENOTCONN: already gone, no callback follows. */
 		if (err == -ENOTCONN) {
@@ -91,6 +91,25 @@ void up_close(void)
 		}
 		up_conn_gone(up_conn, 0);
 	}
+}
+
+void up_close(void)
+{
+	up_close_reason(BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+}
+
+void up_shutdown(void)
+{
+	(void)k_work_cancel_delayable(&scan_retry_work);
+	(void)k_work_cancel_delayable(&connect_timeout_work);
+	(void)upstream_scan_stop();
+	/* A connection still being created is cancelled the same way. */
+	up_close_reason(BT_HCI_ERR_REMOTE_POWER_OFF);
+}
+
+bool up_conn_held(void)
+{
+	return up_conn != NULL;
 }
 
 static bool up_link_alive(void)

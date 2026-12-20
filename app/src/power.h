@@ -39,6 +39,11 @@
 /* Power off is cancelled if sw0 is not released within this time. */
 #define POWER_OFF_RELEASE_TIMEOUT_MS 10000
 
+/* Wait for the Bluetooth links to close before power off (FR-502). With
+ * the power off melody (at most 2 s) this stays well below the 4 s
+ * watchdog timeout; the watchdog is fed in between. */
+#define POWER_OFF_BT_TIMEOUT_MS 500
+
 enum power_state {
 	/* Normal operation. */
 	POWER_IDLE,
