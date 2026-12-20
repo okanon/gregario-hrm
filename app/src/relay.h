@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <zephyr/kernel.h>
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/conn.h>
 
@@ -60,6 +61,10 @@ enum relay_evt_type {
 	RELAY_EVT_CP_WRITE,
 	/* The upstream Control Point write finished (err), for the log. */
 	RELAY_EVT_CP_WRITE_DONE,
+	/* Manual rescan (double click). */
+	RELAY_EVT_RESCAN,
+	/* Power off: disconnect both links and stop (relay_shutdown()). */
+	RELAY_EVT_SHUTDOWN,
 };
 
 /* Answer to a downstream Control Point write (docs/design.md 3.4). */
@@ -105,6 +110,31 @@ int relay_init(void);
 
 /** Current relay state. Safe from any thread. */
 enum relay_state relay_state_get(void);
+
+/**
+ * Number of notifications sent downstream since start (wraps). The UI
+ * flashes the LED when it changes. Safe from any thread.
+ */
+uint32_t relay_sent_count(void);
+
+/**
+ * Manual rescan (docs/design.md 2.2): drop the phone and look again, with
+ * the skip list cleared. Safe from any thread; never blocks.
+ */
+void relay_rescan(void);
+
+/**
+ * Before power off (FR-502): stop advertising and scanning, disconnect the
+ * bike computer and the phone (reason 0x15, power off) and wait until both
+ * links are released, up to timeout. Nothing restarts afterwards.
+ *
+ * Call from the main thread only, never on relay_wq (it would wait for
+ * itself). Keep timeout well below the watchdog timeout.
+ *
+ * @return 0 when both links are released, -EAGAIN on timeout, or -ENOMSG
+ *         if the request could not be queued (then it does not wait).
+ */
+int relay_shutdown(k_timeout_t timeout);
 
 /** Short name of a relay state, for logs. */
 const char *relay_state_name(enum relay_state state);

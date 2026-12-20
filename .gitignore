@@ -15,6 +15,9 @@ Thumbs.db
 .env
 .env.*
 
+# --- Local melodies (CONFIG_APP_MELODY_FILE), never committed ---
+app/src/melodies/local/
+
 # --- Secrets / signing ---
 *.p12
 *.mobileprovision

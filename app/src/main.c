@@ -2,9 +2,8 @@
  * Gregar.io HRM: relays heart rate from a phone app to a bike computer
  * (docs/design.md). main() starts the relay and runs the main loop.
  *
- * Until the UI (ui.c) exists, the RGB LED steps through all seven on/off
- * combinations of red, green and blue, and a heartbeat line goes to the
- * console, so that the board and each LED channel can still be checked.
+ * The LED shows the relay state (ui.c), and a heartbeat line goes to the
+ * console.
  *
  * The safety net (watchdog, reboot into the bootloader) is armed from
  * SYS_INIT before main() runs, because boards such as the MeshTracker X1
@@ -18,94 +17,92 @@
  */
 
 #include <app_version.h>
+#include <string.h>
 #include <zephyr/kernel.h>
-#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/printk.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
+#include "battery.h"
+#include "button.h"
 #include "buzzer.h"
+#include "diag.h"
+#include "downstream.h"
 #include "power.h"
 #include "relay.h"
 #include "safety.h"
+#include "ui.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
-#define BLINK_INTERVAL_MS 500
-#define TICKS_PER_BLINK   (BLINK_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
-
 /* Status line with the watchdog state (AGENTS.md checks it on hardware):
- * once at start, then at this interval. */
+ * once at start, then at this interval. Each heartbeat also repeats the
+ * version, device name and address, so that a console opened after start
+ * still shows them (the lines at start may be lost, docs/design.md 8). */
 #define HEARTBEAT_INTERVAL_MS 60000
 #define TICKS_PER_HEARTBEAT   (HEARTBEAT_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
 
-/* Every board must provide the app-specific LED aliases (app/boards/). */
-#if !DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_red)) || \
-	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_green)) || \
-	!DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(led_blue))
-#error "Board overlay must define led-red, led-green and led-blue aliases"
-#endif
-
-enum led_channel {
-	LED_RED,
-	LED_GREEN,
-	LED_BLUE,
-	LED_COUNT,
-};
-
-static const struct gpio_dt_spec leds[LED_COUNT] = {
-	[LED_RED] = GPIO_DT_SPEC_GET(DT_ALIAS(led_red), gpios),
-	[LED_GREEN] = GPIO_DT_SPEC_GET(DT_ALIAS(led_green), gpios),
-	[LED_BLUE] = GPIO_DT_SPEC_GET(DT_ALIAS(led_blue), gpios),
-};
-
-static bool led_ok[LED_COUNT];
-
-/* Colours as bit masks of enum led_channel. */
-struct colour {
-	const char *name;
-	uint8_t mask;
-};
-
-static const struct colour colours[] = {
-	{ "red", BIT(LED_RED) },
-	{ "green", BIT(LED_GREEN) },
-	{ "blue", BIT(LED_BLUE) },
-	{ "yellow", BIT(LED_RED) | BIT(LED_GREEN) },
-	{ "cyan", BIT(LED_GREEN) | BIT(LED_BLUE) },
-	{ "magenta", BIT(LED_RED) | BIT(LED_BLUE) },
-	{ "white", BIT(LED_RED) | BIT(LED_GREEN) | BIT(LED_BLUE) },
-};
-
-static void leds_init(void)
+/*
+ * batt: last reading (higher while charging on USB); on-battery: the last
+ * reading without USB power and its age; "none" until there is one. low:
+ * the low battery warning is on. "n/a" on boards that do not measure the
+ * battery. The buffers are copied by the deferred logger (strings outside
+ * read-only memory).
+ */
+static void log_battery(void)
 {
-	for (int i = 0; i < LED_COUNT; i++) {
-		led_ok[i] = gpio_is_ready_dt(&leds[i]) &&
-			    gpio_pin_configure_dt(&leds[i], GPIO_OUTPUT_INACTIVE) == 0;
-		if (!led_ok[i]) {
-			LOG_WRN("LED channel %d unavailable", i);
-		}
+	char batt[16];
+	char on_batt[32];
+	uint32_t age_s;
+	int mv = battery_mv();
+	int only_mv = battery_mv_on_battery(&age_s);
+
+	if (!battery_supported()) {
+		LOG_INF("battery n/a");
+		return;
 	}
+
+	if (mv < 0) {
+		strcpy(batt, "none");
+	} else {
+		snprintk(batt, sizeof(batt), "%dmV", mv);
+	}
+	if (only_mv < 0) {
+		strcpy(on_batt, "none");
+	} else {
+		snprintk(on_batt, sizeof(on_batt), "%dmV (%us ago)", only_mv, age_s);
+	}
+	LOG_INF("battery batt=%s usb=%d on-battery=%s low=%d", batt, safety_usb_powered(),
+	        on_batt, battery_low());
 }
 
-/* Light the channels in mask; mask 0 turns the LED off. */
-static void leds_set(uint8_t mask)
+static void log_heartbeat(void)
 {
-	for (int i = 0; i < LED_COUNT; i++) {
-		if (led_ok[i]) {
-			gpio_pin_set_dt(&leds[i], (mask & BIT(i)) ? 1 : 0);
-		}
+	const char *name;
+	const char *addr;
+
+	LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
+	        safety_wdt_status(), relay_state_name(relay_state_get()));
+	log_battery();
+
+	if (downstream_identity(&name, &addr)) {
+		LOG_INF("identity %s on %s, name \"%s\", address %s", APP_VERSION_STRING,
+		        CONFIG_BOARD_TARGET, name, addr);
+	} else {
+		LOG_INF("identity %s on %s, Bluetooth not ready", APP_VERSION_STRING,
+		        CONFIG_BOARD_TARGET);
 	}
 }
 
 int main(void)
 {
-	uint32_t tick = 0;
 	/* Start full, so the first heartbeat comes right after start. */
 	uint32_t hb_tick = TICKS_PER_HEARTBEAT;
-	size_t colour_idx = 0;
-	bool lit = false;
 
-	leds_init();
+	ui_init();
+	button_init();
+	diag_init();
+	battery_init();
 	buzzer_power_on();
 
 	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
@@ -121,32 +118,13 @@ int main(void)
 
 		if (++hb_tick >= TICKS_PER_HEARTBEAT) {
 			hb_tick = 0;
-			LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
-			        safety_wdt_status(), relay_state_name(relay_state_get()));
+			log_heartbeat();
 		}
 
-		if (power_poll() == POWER_OFF_PENDING) {
-			/* Solid red until the button is released and power goes off. */
-			leds_set(BIT(LED_RED));
-			tick = 0;
-			lit = false;
-		} else if (++tick >= TICKS_PER_BLINK) {
-			tick = 0;
-			lit = !lit;
+		enum power_state ps = power_poll(relay_state_get() == RELAY_ADVERTISING);
 
-			if (lit) {
-				/* On phase: show the next colour. */
-				const struct colour *c = &colours[colour_idx];
-
-				leds_set(c->mask);
-				LOG_DBG("led %s", c->name);
-				colour_idx = (colour_idx + 1) % ARRAY_SIZE(colours);
-			} else {
-				/* Off phase. */
-				leds_set(0);
-				LOG_DBG("led off");
-			}
-		}
+		button_poll();
+		ui_update(relay_state_get(), ps);
 
 		k_msleep(SAFETY_POLL_INTERVAL_MS);
 	}

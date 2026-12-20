@@ -10,7 +10,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay is implemented (version 0.1.0); the user interface and battery handling are not.
+Status: draft, 2026-12-20. The relay, the user interface, power off and battery handling are implemented (version 0.2.0).
 
 Conventions:
 
@@ -114,7 +114,7 @@ Main use cases:
 | FR-203 | The device **must** accept one downstream connection at a time. It stops advertising while one is connected and resumes when it disconnects.                                                                                                                   |
 | FR-204 | If a connected downstream device does not subscribe to heart rate within a set time (downstream subscription timeout), the device **must** disconnect it and advertise again, so a stray scanner app cannot block the bike computer.                           |
 | FR-205 | The device **must** expose the Heart Rate Control Point (`0x2A39`) and forward "Reset Energy Expended" to upstream when upstream supports it. Writes that are invalid or cannot be forwarded are rejected with the standard error codes (design, section 3.4). |
-| FR-206 | The device name **should** let the rider tell several units apart in the bike computer's sensor list. *(Open: format of the name.)*                                                                                                                            |
+| FR-206 | The device name **should** let the rider tell several units apart in the bike computer's sensor list: `Gregar.io HRM` and the last four hex digits of the address.                                                                                             |
 
 ### 4.3 Upstream (phone side)
 
@@ -214,12 +214,12 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 ### 5.5 Portability and maintainability
 
-| ID      | Requirement                                                                                                                                                                                   |
-|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| NFR-501 | The same application code **must** build for every supported board. Board differences are handled in devicetree and overlays, not by board checks in code.                                    |
-| NFR-502 | New drivers and configuration **should** be tried on a development board before the product board.                                                                                            |
-| NFR-503 | Tunable values (timeouts, thresholds, radio parameters) **should** be build-time configuration options.                                                                                       |
-| NFR-504 | Adding a board that meets the board contract ([architecture](architecture.md)) **should** need only a board definition, an overlay and a board document, without changes to application code. |
+| ID      | Requirement                                                                                                                                                                                                                                          |
+|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| NFR-501 | The same application code **must** build for every supported board. Board differences are handled in devicetree and overlays, not by board checks in code.                                                                                           |
+| NFR-502 | New drivers and configuration **should** be tried on a development board before the product board when the development board has the hardware. Parts that only the product board has are tried on it directly, with the recovery paths kept working. |
+| NFR-503 | Tunable values (timeouts, thresholds, radio parameters) **should** be build-time configuration options.                                                                                                                                              |
+| NFR-504 | Adding a board that meets the board contract ([architecture](architecture.md)) **should** need only a board definition, an overlay and a board document, without changes to application code.                                                        |
 
 ### 5.6 Licensing
 
@@ -251,7 +251,6 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 | ID    | Issue                                                                                                                                                                            |
 |-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address.                                                                                          |
 | OI-02 | Battery life target (NFR-401).                                                                                                                                                   |
 | OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.                                                                                                    |
 | OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.                                                                                           |

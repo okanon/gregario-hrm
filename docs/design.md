@@ -10,7 +10,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay, the UI beyond power on/off tones, and battery handling are not implemented yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-20. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off and auto power off; battery handling is not yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 
@@ -153,16 +153,18 @@ sequenceDiagram
 
 The heart rate sounds (6.3) follow a *relay session*, not the state, because the upstream link can drop and come back several times during a ride.
 
-| Event                                                                                                                            | Session                                                                    |
-|----------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| First notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                      |
-| Entering `ADVERTISING` (downstream gone and upstream released), manual rescan                                                    | Session ends (no sound)                                                    |
-| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                 | Session continues; the no-notification time restarts from now, so no sound |
-| No notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                 |
-| Notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                    |
+| Event                                                                                                                            | Session                                                                                                          |
+|----------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| First notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                                                            |
+| Entering `ADVERTISING` (downstream gone and upstream released)                                                                   | Session ends (no sound)                                                                                          |
+| Manual rescan during a session                                                                                                   | Session continues; the no-notification time restarts from now, and the next notification plays "heart rate back" |
+| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                 | Session continues; the no-notification time restarts from now, so no sound                                       |
+| No notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                                                       |
+| Notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                                                          |
 
 - A short link drop that recovers within 30 s makes no sound. A long one, including the phone app quitting or the phone going out of range, gives "heart rate lost" even though the state is `SCANNING` and not `NO_SIGNAL`.
 - Reconnecting during a session never plays "relay started" again.
+- A manual rescan keeps the session because some phone apps (AirHRM) keep the link and the heart rate service while they do not send: the device connects again at once but no data comes. With the session kept, the rider still hears "heart rate lost" 30 s and 1 min later, or "heart rate back" when data comes.
 - A short bike computer drop or a stop that ends in `HOLDING` keeps the session, in line with "no sound for `HOLDING`" (6.3). Only when the hold time runs out, or upstream is lost in `HOLDING`, does the next connection start a new session with the "relay started" sound.
 - No heart rate sounds play in `HOLDING`: there is no bike computer to show heart rate to.
 
@@ -170,13 +172,13 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 
 ### 3.1 Advertising
 
-| Item     | Value                                                                                                                        |
-|----------|------------------------------------------------------------------------------------------------------------------------------|
-| Type     | Connectable, undirected                                                                                                      |
-| Data     | Flags, 16-bit UUID list with HRS (`0x180D`), Appearance (Generic Heart Rate Sensor), device name                             |
-| Name     | `Gregar.io HRM` *(open: add part of the address, e.g. `Gregar.io HRM XXXX`, OI-01)*. In the scan response if it does not fit |
-| Interval | 100 ms for the first 30 s after start or after downstream is lost, then 1 s *(initial)*                                      |
-| When     | In `ADVERTISING` and `HOLDING`. Stopped while a downstream is connected                                                      |
+| Item     | Value                                                                                                                       |
+|----------|-----------------------------------------------------------------------------------------------------------------------------|
+| Type     | Connectable, undirected                                                                                                     |
+| Data     | Flags, 16-bit UUID list with HRS (`0x180D`), Appearance (Generic Heart Rate Sensor), device name                            |
+| Name     | `Gregar.io HRM` and the last four hex digits of the address, e.g. `Gregar.io HRM A1B2` (FR-206). Fills the 31 bytes exactly |
+| Interval | 100 ms for the first 30 s after start or after downstream is lost, then 1 s *(initial)*                                     |
+| When     | In `ADVERTISING` and `HOLDING`. Stopped while a downstream is connected                                                     |
 
 ### 3.2 Identity
 
@@ -287,28 +289,29 @@ What real phone apps send, as observed on hardware, is recorded in the board doc
 
 The actions and their conditions are defined in the [requirements, 4.4](requirements.md#44-user-interface). This table adds the feedback.
 
-| Action               | Feedback                                                                       |
-|----------------------|--------------------------------------------------------------------------------|
-| Short press (off)    | Power on tone                                                                  |
-| Double click         | Two quick blue blinks, click sound; then manual rescan (section 2.2)           |
-| Triple click         | Three quick blue blinks *(proposal)*; a short tone only when unmuting (FR-407) |
-| Hold 3 s and release | Red LED while waiting for release, power off tone (section 7.1)                |
-| Hold 3 s on USB      | Bootloader's DFU indication                                                    |
+| Action               | Feedback                                                             |
+|----------------------|----------------------------------------------------------------------|
+| Short press (off)    | Power on tone                                                        |
+| Double click         | Two quick blue blinks, click sound; then manual rescan (section 2.2) |
+| Triple click         | Three quick blue blinks; a short tone only when unmuting (FR-407)    |
+| Hold 3 s and release | Red LED while waiting for release, power off tone (section 7.1)      |
+| Hold 3 s on USB      | Bootloader's DFU indication                                          |
 
-- The number of clicks is decided 300–400 ms *(initial)* after the last press. A rescan therefore does not start on the second press of an intended triple click.
+- The number of clicks is decided 350 ms *(initial, D-02)* after the last release; a press longer than 0.6 s is a hold and cancels the count. A rescan therefore does not start on the second press of an intended triple click.
 - Ease of use with gloves is checked on hardware.
 
 ### 6.2 LED
 
-| State                                          | Pattern *(proposal)*                              |
-|------------------------------------------------|---------------------------------------------------|
-| `ADVERTISING`                                  | Blue, slow blink                                  |
-| `SCANNING`, `CONNECTING`                       | Blue, fast blink                                  |
-| `RELAYING`                                     | Green, one short flash per forwarded notification |
-| `NO_SIGNAL`                                    | Yellow, fast blink                                |
-| `HOLDING`                                      | Yellow, slow blink                                |
-| Waiting for button release before power off    | Red, steady                                       |
-| Low battery (below the warning threshold, 7.3) | Red, slow blink                                   |
+| State                                                            | Pattern                                                 |
+|------------------------------------------------------------------|---------------------------------------------------------|
+| `ADVERTISING`                                                    | Blue, slow blink (every 2 s)                            |
+| `SCANNING`, `CONNECTING`                                         | Blue, fast blink (every 0.5 s)                          |
+| `RELAYING`, before the first notification on a new upstream link | Cyan, fast blink (every 0.5 s)                          |
+| `RELAYING`                                                       | Green, one short flash per forwarded notification       |
+| `NO_SIGNAL`                                                      | Yellow, fast blink (every 0.5 s)                        |
+| `HOLDING`                                                        | Yellow, slow blink (every 2 s)                          |
+| Waiting for button release before power off                      | Red, steady                                             |
+| Low battery (below the warning threshold, 7.3)                   | Red short flash every 10 s, on top of the state pattern |
 
 - White is never used: the bootloader shows white in DFU (FR-402).
 - Flashes are short (about 50 ms on) to save power (NFR-402).
@@ -318,22 +321,22 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 On a ride the device is in a pocket or a bag, so the buzzer is the main way to learn the state without looking. Only a few sounds are used, because few can be told apart in wind noise.
 
-| Event                                                                        | Sound *(proposal)*                       | Status      | Notes                                                                                                         |
-|------------------------------------------------------------------------------|------------------------------------------|-------------|---------------------------------------------------------------------------------------------------------------|
-| Power on (power up, wake from System OFF, reset by hardware)                 | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403)                                                  |
-| Power off                                                                    | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off                                                                   |
-| Relay started (first notification of a session, 2.4)                         | Three short tones                        | Planned     | The most important one: tells the rider it works before riding off                                            |
-| Heart rate lost (no notification for 30 s *(initial)* during a session, 2.4) | Two longer tones                         | Planned     | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost) |
-| Heart rate back                                                              | One short tone                           | Planned     | Only after a "heart rate lost" sound, not after short gaps                                                    |
-| Low battery (below the warning threshold, 7.3)                               | Three low tones                          | Planned     | Every 10 min *(initial)*. At cut-off it replaces the power off tone (7.3)                                     |
-| Double click accepted                                                        | Very short click                         | Planned     |                                                                                                               |
-| Mute turned off (triple click)                                               | Short tone                               | Planned     | No sound when mute is turned on (FR-407)                                                                      |
+| Event                                                                        | Sound *(initial)*                        | Status      | Notes                                                                                                                                                                               |
+|------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Power on (power up, wake from System OFF, reset by hardware)                 | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                   |
+| Power off                                                                    | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                    |
+| Relay started (first notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                                                                                  |
+| Heart rate lost (no notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                       |
+| Heart rate back                                                              | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                          |
+| Low battery (below the warning threshold, 7.3)                               | Three 200 ms tones at about 1 kHz        | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md)) |
+| Double click accepted                                                        | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                                                                                     |
+| Mute turned off (triple click)                                               | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                            |
 
 - No sound for bike computer connect and disconnect (the bike computer shows it) or for `HOLDING` (it happens at every stop).
 - Warnings differ by length and count rather than pitch (FR-405).
 - When a sound is requested while another plays, the higher priority wins: low battery > heart rate lost > relay started > heart rate back > mute turned off > click. A lower priority request during a higher one is dropped.
 - Power on and power off tones are not part of this queue. The power off tone first stops any other sound in progress.
-- Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. *(Open: whether the power off tone is also muted, D-05.)*
+- Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. The power on and power off tones are not muted *(initial, D-05)*.
 - *(Open)* The buzzer may be much louder near its resonance. A test mode that steps through 2.0–4.5 kHz will find the best frequency for warnings.
 
 ### 6.4 Vibration
@@ -361,39 +364,55 @@ sequenceDiagram
     Note over H: System OFF (wake on button or USB)
 ```
 
-- Disconnecting first lets the bike computer notice at once (FR-502).
+- Disconnecting first lets the bike computer notice at once (FR-502). The disconnect reason is `0x15` (remote device terminated because of power off). If the links are not closed within 500 ms, power off goes on anyway.
+- A USB cable plugged in during these steps (about 2.5 s) is not checked again: the device then enters System OFF on USB power, and a button press or plugging USB in again turns it on.
 - Power off is never entered on USB power (FR-505).
 
 ### 7.2 Auto power off
 
-- Without USB power, if the device stays in `ADVERTISING` for 10 min *(initial)*, it powers off through the same steps as 7.1 (FR-503). The time counts from entering `ADVERTISING` or from unplugging USB, whichever is later, so unplugging USB while waiting starts the count.
+- Without USB power, if the device stays in `ADVERTISING` for 10 min *(initial)*, it powers off through the same steps as 7.1 (FR-503). The time counts from entering `ADVERTISING` or from unplugging USB, whichever is later, so unplugging USB while waiting starts the count. Only boards with a user button power off by themselves, because the button turns them on again.
 
 ### 7.3 Low battery (boards with battery measurement)
 
 - The battery is measured only when needed; the measuring circuit is switched off in between.
 - Two thresholds:
-    - **Warning**: below the warning threshold *(open, D-06; above 3.5 V)*, the device keeps working and warns with the LED and the buzzer (6.2, 6.3), so the rider can finish the ride or charge.
+    - **Warning**: below the warning threshold (3.6 V *(initial, D-06)*, about 20 % left by the X1 curve of ZephCore and Meshtastic), the device keeps working and warns: the low battery sound once (6.3), so that the rider learns it before or during a ride without being disturbed again, and a red flash every 10 s (6.2). The warning stays until USB power is seen.
     - **Cut-off**: at 3.5 V or below, the device powers off through the same steps as 7.1 (FR-504), with the low battery sound in place of the power off tone, so the rider can tell an empty battery from a normal power off.
-- Both thresholds are confirmed by several measurements before acting.
+- Both thresholds are confirmed by several measurements before acting: after the first low reading, the battery is measured again every 10 s, and 3 low readings in a row decide.
+- Nothing is decided on USB power (readings are higher while charging); unplugging starts the count again.
 - Readings near 0 V or at 5 V or above are treated as invalid and cause no action.
 
 ## 8. Diagnostics
 
 Logs go to the USB serial console. Output never waits for USB; when nothing is connected, output is dropped (FR-605).
 
-| Counter                    | Meaning                                                                                                                               |
-|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| Received                   | 0x2A37 notifications from upstream                                                                                                    |
-| Sent                       | Notifications sent downstream                                                                                                         |
-| Dropped: queue full        | Oldest waiting notification dropped                                                                                                   |
-| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                               |
-| Dropped: no downstream     | Downstream not connected or not subscribed                                                                                            |
-| Send errors                | By error value *(planned with `diag`, stage 4; counted in total today)*                                                               |
-| Disconnections             | For upstream and downstream, with the last reason *(planned with `diag`, stage 4; each disconnection and its reason is logged today)* |
-| Control Point write errors | Failed writes to upstream 0x2A39                                                                                                      |
-| Event queue full           | Bluetooth events that could not be handed to the relay                                                                                |
+| Counter                    | Meaning                                                                                                                     |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| Received                   | 0x2A37 notifications from upstream                                                                                          |
+| Sent                       | Notifications sent downstream                                                                                               |
+| Dropped: queue full        | Oldest waiting notification dropped                                                                                         |
+| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                     |
+| Dropped: no downstream     | Downstream not connected or not subscribed                                                                                  |
+| Send errors                | Total, and by error value (the first 4 values; later ones as "other")                                                       |
+| Disconnections             | For upstream and downstream, with the last HCI reason; upstream includes disconnections the relay asked for (reason `0x16`) |
+| Control Point write errors | Failed writes to upstream 0x2A39                                                                                            |
+| Event queue full           | Bluetooth events that could not be handed to the relay                                                                      |
 
 - Counters are printed every 60 s, together with a heartbeat line (uptime, watchdog status, relay state), and are lost at power off. *(Open: keep them across software resets.)*
+- Example of the counter lines:
+
+  ```
+  stats rx 812 sent 812 drop full 0 long 0 no-down 0 cp-err 0 evt-full 0
+  links up-disc 2 (last 0x13) down-disc 1 (last 0x08) send-err 3 (-5 x2, -128 x1)
+  ```
+
+- Until a host opens the console, output collects in a 4 KiB buffer and later output is dropped once it is full, so the lines at start are kept. Every heartbeat also repeats the version, device name and address:
+
+  ```
+  heartbeat uptime=60s wdt=armed(4000ms,err=0) relay=RELAYING
+  identity 0.2.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
+  ```
+
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).
 - The ATT MTU of each connection is logged.
 
@@ -417,21 +436,20 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Fast advertising period                 | 30 s                    | 3.1     |
 | Click decision time                     | 300–400 ms              | 6.1     |
 | Heart rate lost warning: first / repeat | 30 s / 1 min            | 6.3     |
-| Low battery warning threshold           | *(open, D-06)*          | 7.3     |
-| Low battery warning repeat              | 10 min                  | 6.3     |
+| Low battery warning threshold           | 3.6 V *(initial, D-06)* | 7.3     |
 | Low battery cut-off                     | 3.5 V (fixed by FR-504) | 7.3     |
 
 The configuration symbols are listed in the [detailed design](detailed-design.md).
 
 ## 10. Open issues
 
-| ID   | Issue                                                                                              |
-|------|----------------------------------------------------------------------------------------------------|
-| D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3) |
-| D-02 | Click decision time (6.1)                                                                          |
-| D-03 | Buzzer frequency for warnings (6.3)                                                                |
-| D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                         |
-| D-05 | Whether mute also silences the power off tone (6.3)                                                |
-| D-06 | Low battery warning threshold (7.3)                                                                |
+| ID   | Issue                                                                                                                  |
+|------|------------------------------------------------------------------------------------------------------------------------|
+| D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3)                     |
+| D-02 | Click decision time (6.1)                                                                                              |
+| D-03 | Buzzer frequency for warnings (6.3)                                                                                    |
+| D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                                             |
+| D-05 | Whether mute also silences the power off tone (6.3)                                                                    |
+| D-06 | Low battery warning threshold (7.3): 3.6 V initial; check the time from warning to cut-off by running the battery down |
 
-Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-01 (3.1), OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
+Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
