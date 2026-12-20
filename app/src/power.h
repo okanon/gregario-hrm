@@ -24,6 +24,8 @@
 #ifndef POWER_H_
 #define POWER_H_
 
+#include <stdbool.h>
+
 /* How long sw0 must be held on battery to request power off. */
 #define POWER_OFF_HOLD_MS 3000
 
@@ -52,12 +54,15 @@ enum power_state {
 };
 
 /**
- * Check the power button. Call from the main loop, next to safety_poll().
+ * Check the power button and the auto power off time. Call from the main
+ * loop, next to safety_poll().
  * Never blocks. Does not return once the off sequence has started.
  *
+ * @param waiting_for_bike true while the relay waits for a bike computer
+ *        (ADVERTISING); on battery, power off after CONFIG_APP_AUTO_OFF_MIN.
  * @return POWER_OFF_PENDING while waiting for sw0 to be released, so that
  *         the caller can show it (e.g. a solid LED); POWER_IDLE otherwise.
  */
-enum power_state power_poll(void);
+enum power_state power_poll(bool waiting_for_bike);
 
 #endif /* POWER_H_ */
