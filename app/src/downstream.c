@@ -7,6 +7,8 @@
  */
 
 #include <errno.h>
+#include <string.h>
+#include <zephyr/sys/printk.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/byteorder.h>
@@ -90,12 +92,61 @@ static const struct bt_gatt_attr *hrm_attr;
 
 /* ---------- Advertising ---------- */
 
-static const struct bt_data ad[] = {
+/*
+ * Device name: CONFIG_BT_DEVICE_NAME, a space and the last two bytes of the
+ * identity address as four hex digits ("Gregar.io HRM A1B2"), so that
+ * several devices nearby can be told apart. The identity address is fixed
+ * (FR-202), so the name is too. Set once in downstream_init().
+ */
+#define NAME_SUFFIX_LEN 5 /* " A1B2" */
+static char device_name[sizeof(CONFIG_BT_DEVICE_NAME) + NAME_SUFFIX_LEN];
+
+/* Legacy advertising carries at most 31 bytes: each element takes its
+ * length plus 2 (length and type). */
+#define ADV_DATA_MAX 31
+#define AD_NAME      3
+
+static struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
 	BT_DATA_BYTES(BT_DATA_UUID16_ALL, BT_UUID_16_ENCODE(BT_UUID_HRS_VAL)),
 	BT_DATA_BYTES(BT_DATA_GAP_APPEARANCE, BT_BYTES_LIST_LE16(CONFIG_BT_DEVICE_APPEARANCE)),
-	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1),
+	[AD_NAME] = BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME,
+			    sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
+
+BUILD_ASSERT(3 + 4 + 4 + 2 + sizeof(device_name) - 1 <= ADV_DATA_MAX,
+	     "device name with the address suffix does not fit the advertising data");
+BUILD_ASSERT(sizeof(device_name) - 1 <= CONFIG_BT_DEVICE_NAME_MAX,
+	     "CONFIG_BT_DEVICE_NAME_MAX too small for the address suffix");
+
+static void device_name_init(void)
+{
+	bt_addr_le_t id;
+	size_t count = 1;
+	int err;
+
+	bt_id_get(&id, &count);
+	if (count == 0) {
+		LOG_WRN("no identity address, name without suffix");
+		return;
+	}
+
+	/* val[] is little-endian: val[1] val[0] are the last two bytes as
+	 * printed ("C0:11:22:33:A1:B2" gives "A1B2"). */
+	snprintk(device_name, sizeof(device_name), "%s %02X%02X", CONFIG_BT_DEVICE_NAME,
+		 id.a.val[1], id.a.val[0]);
+
+	/* GAP Device Name characteristic (CONFIG_BT_DEVICE_NAME_DYNAMIC). */
+	err = bt_set_name(device_name);
+	if (err) {
+		LOG_WRN("bt_set_name failed (err %d), name without suffix", err);
+		return;
+	}
+
+	ad[AD_NAME].data = (const uint8_t *)device_name;
+	ad[AD_NAME].data_len = strlen(device_name);
+	LOG_INF("device name \"%s\"", device_name);
+}
 
 /* Written from relay_wq and the Bluetooth RX thread (connected()). */
 static atomic_t advertising;
@@ -258,5 +309,6 @@ int downstream_init(void)
 	}
 
 	bt_gatt_cb_register(&gatt_cb);
+	device_name_init();
 	return 0;
 }
