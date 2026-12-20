@@ -20,7 +20,9 @@ void ui_init(void);
 
 /**
  * Show the pattern for the current state. Call from the main loop every
- * SAFETY_POLL_INTERVAL_MS; never blocks.
+ * SAFETY_POLL_INTERVAL_MS; never blocks. Also shows a low battery
+ * (battery_low()): a short red flash every 10 s on top of the state
+ * pattern, and the low battery sound once when it starts.
  */
 void ui_update(enum relay_state rs, enum power_state ps);
 
@@ -37,14 +39,14 @@ bool ui_mute_toggle(void);
 bool ui_muted(void);
 
 /* Event sounds (docs/design.md 6.3), in priority order: a sound replaces a
- * lower one that is playing; a lower one is dropped. Low battery comes with
- * stage 6. */
+ * lower one that is playing; a lower one is dropped. */
 enum ui_sound {
 	UI_SOUND_CLICK = 1,
 	UI_SOUND_UNMUTE,
 	UI_SOUND_HR_BACK,
 	UI_SOUND_RELAY_STARTED,
 	UI_SOUND_HR_LOST,
+	UI_SOUND_LOW_BATTERY,
 };
 
 /**

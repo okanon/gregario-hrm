@@ -60,6 +60,25 @@ config APP_AUTO_OFF_MIN
 	  (relay state ADVERTISING) with no connection (FR-503). Boards with a
 	  user button only, which is also how the device is turned on again.
 
+config APP_BATT_WARN_MV
+	int "Low battery warning threshold (mV)"
+	default 3600
+	range 3000 4500
+	help
+	  Below this, confirmed by several readings, the device warns once
+	  with the LED and the buzzer and keeps working (docs/design.md 7.3,
+	  D-06). Initial value, about 20 % left by the MeshTracker X1 curve
+	  of ZephCore and Meshtastic. Higher values are for test builds.
+
+config APP_BATT_CUTOFF_MV
+	int "Low battery cut-off (mV)"
+	default 3500
+	range 3000 4500
+	help
+	  At or below this, confirmed by several readings, the device powers
+	  off (FR-504 fixes 3.5 V). Change it only in test builds, to check
+	  the power off with a full battery.
+
 config APP_LOG_SOURCE_WIDTH
 	int "Width of the module name in log lines"
 	default 10

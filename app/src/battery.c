@@ -12,6 +12,17 @@
  *   - it is never switched on if the ADC could not be set up, or after
  *     battery_shutdown().
  *
+ * Low battery: a reading below a threshold starts a recheck every
+ * BATT_RECHECK_MS; BATT_CONFIRM_COUNT low readings in a row decide, one
+ * reading above starts over (back to BATT_PERIOD_MS). Failed or invalid
+ * readings neither count nor start over. On USB power nothing is decided
+ * and the counts and the warning are cleared (FR-505); after unplugging,
+ * counting starts again.
+ *   - warning (CONFIG_APP_BATT_WARN_MV, below): battery_low() turns true
+ *     and stays true until USB power is seen;
+ *   - cut-off (CONFIG_APP_BATT_CUTOFF_MV, at or below): power_request_off()
+ *     once; power.c carries it out on the main thread.
+ *
  * The ratio comes from the board (vbatt). On the MeshTracker X1 it is 2:1
  * according to ZephCore and Meshtastic; the resistor values are not known
  * and the ratio is not yet checked against a known voltage.
@@ -21,6 +32,7 @@
  */
 
 #include "battery.h"
+#include "power.h"
 #include "safety.h"
 
 #include <zephyr/devicetree.h>
@@ -41,6 +53,10 @@ LOG_MODULE_REGISTER(battery, CONFIG_APP_LOG_LEVEL);
 /* Measurement period, and the first one after start. */
 #define BATT_PERIOD_MS 60000
 #define BATT_FIRST_MS  1000
+/* After a reading below a threshold: recheck this often, and decide after
+ * this many low readings in a row (design 7.3). */
+#define BATT_RECHECK_MS    10000
+#define BATT_CONFIRM_COUNT 3
 /* ADC readings averaged per measurement. */
 #define BATT_SAMPLES 8
 /* The divider is switched off by the guard after this, whatever happens. */
@@ -61,6 +77,11 @@ static atomic_t last_mv = ATOMIC_INIT(-1);
 static atomic_t battery_only_mv = ATOMIC_INIT(-1);
 static atomic_t battery_only_at;
 static atomic_t stopped;
+static atomic_t low;
+/* Consecutive low readings; used by read_handler() only. */
+static uint8_t warn_count;
+static uint8_t cutoff_count;
+static bool cutoff_requested;
 /* Set by the guard timer; logged from the work queue. */
 static atomic_t guard_fired;
 static bool adc_ready;
@@ -87,10 +108,44 @@ static void guard_expiry(struct k_timer *timer)
 	atomic_set(&guard_fired, 1);
 }
 
+/* Recheck soon while a low reading waits for confirmation. */
 static void schedule_next(void)
 {
+	bool confirming = (warn_count > 0 && !atomic_get(&low)) ||
+			  (cutoff_count > 0 && !cutoff_requested);
+
 	if (!atomic_get(&stopped)) {
-		k_work_reschedule(&start_work, K_MSEC(BATT_PERIOD_MS));
+		k_work_reschedule(&start_work,
+				  K_MSEC(confirming ? BATT_RECHECK_MS : BATT_PERIOD_MS));
+	}
+}
+
+/* Count a valid reading against the thresholds (see the top of the file). */
+static void judge(int32_t mv)
+{
+	if (safety_usb_powered()) {
+		if (atomic_set(&low, 0) != 0) {
+			LOG_INF("USB power, low battery warning cleared");
+		}
+		warn_count = 0;
+		cutoff_count = 0;
+		cutoff_requested = false;
+		return;
+	}
+
+	warn_count = (mv < CONFIG_APP_BATT_WARN_MV) ? MIN(warn_count + 1, BATT_CONFIRM_COUNT) : 0;
+	cutoff_count =
+		(mv <= CONFIG_APP_BATT_CUTOFF_MV) ? MIN(cutoff_count + 1, BATT_CONFIRM_COUNT) : 0;
+
+	if (warn_count >= BATT_CONFIRM_COUNT && !atomic_get(&low)) {
+		atomic_set(&low, 1);
+		LOG_WRN("battery low: %d mV (below %d mV)", (int)mv, CONFIG_APP_BATT_WARN_MV);
+	}
+	if (cutoff_count >= BATT_CONFIRM_COUNT && !cutoff_requested) {
+		cutoff_requested = true;
+		LOG_WRN("battery empty: %d mV (at or below %d mV), powering off", (int)mv,
+			CONFIG_APP_BATT_CUTOFF_MV);
+		power_request_off(POWER_OFF_LOW_BATTERY);
 	}
 }
 
@@ -180,6 +235,7 @@ static void read_handler(struct k_work *work)
 			atomic_set(&battery_only_mv, mv);
 		}
 		LOG_DBG("battery %d mV", (int)mv);
+		judge(mv);
 	}
 
 	schedule_next();
@@ -221,6 +277,11 @@ int battery_mv_on_battery(uint32_t *age_s)
 	return mv;
 }
 
+bool battery_low(void)
+{
+	return atomic_get(&low) != 0;
+}
+
 void battery_shutdown(void)
 {
 	atomic_set(&stopped, 1);
@@ -248,6 +309,11 @@ int battery_mv_on_battery(uint32_t *age_s)
 
 void battery_shutdown(void)
 {
+}
+
+bool battery_low(void)
+{
+	return false;
 }
 
 #endif /* vbatt */

@@ -19,6 +19,7 @@
 #ifndef BUZZER_H_
 #define BUZZER_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -40,10 +41,12 @@ struct buzzer_tone {
 void buzzer_power_on(void);
 
 /**
- * Play the power-off melody (falling arpeggio). Blocks for about 0.45 s;
- * called from the power-off sequence before the rails are switched off.
+ * Stop any other sound for good and play the power off melody, or the low
+ * battery melody when low_battery is true. Blocks for the melody (at most
+ * 2.5 s); called from the power off sequence before the rails are switched
+ * off.
  */
-void buzzer_power_off(void);
+void buzzer_power_off(bool low_battery);
 
 /**
  * Play tones in the background, on the system work queue; never blocks.

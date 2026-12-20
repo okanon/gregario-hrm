@@ -24,6 +24,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/logging/log.h>
 
@@ -125,6 +126,8 @@ static int64_t idle_since = -1;
 static int64_t pending_since;
 /* After a cancelled power off, wait for a release before arming again. */
 static bool wait_release;
+/* enum power_off_reason from power_request_off(), 0 if none. */
+static atomic_t off_request;
 
 static bool button_pressed(void)
 {
@@ -149,11 +152,11 @@ static void peripherals_off(void)
  * on USB power. It is not locked out: a button press or plugging USB in
  * again wakes it.
  */
-static FUNC_NORETURN void power_off(void)
+static FUNC_NORETURN void power_off(bool low_battery)
 {
 	int err;
 
-	LOG_INF("powering off");
+	LOG_INF("powering off%s", low_battery ? " (low battery)" : "");
 
 	/* Disconnect first, so the bike computer notices at once (FR-502). On
 	 * timeout, System OFF stops the radio anyway. */
@@ -167,7 +170,7 @@ static FUNC_NORETURN void power_off(void)
 	safety_poll();
 
 	/* Before the rails go off: the buzzer runs from the sensor rail. */
-	buzzer_power_off();
+	buzzer_power_off(low_battery);
 
 	/* No measurement may switch the battery divider on after this. */
 	battery_shutdown();
@@ -205,7 +208,30 @@ static void auto_off_poll(int64_t now, bool waiting_for_bike, bool pressed)
 	/* A held button would wake the chip at once (SENSE); wait for release. */
 	if (now - idle_since >= AUTO_OFF_MS && !pressed) {
 		LOG_INF("no bike computer for %d min on battery", CONFIG_APP_AUTO_OFF_MIN);
-		power_off();
+		power_off(false);
+	}
+}
+
+void power_request_off(enum power_off_reason reason)
+{
+	atomic_set(&off_request, reason);
+}
+
+/* A request from another module (low battery). */
+static void request_poll(bool pressed)
+{
+	if (atomic_get(&off_request) == 0) {
+		return;
+	}
+	/* FR-505; battery.c asks again after unplugging if still low. */
+	if (safety_usb_powered()) {
+		LOG_INF("USB power, low battery power off dropped");
+		atomic_clear(&off_request);
+		return;
+	}
+	/* A held button would wake the chip at once (SENSE); wait for release. */
+	if (!pressed) {
+		power_off(true);
 	}
 }
 
@@ -216,6 +242,7 @@ enum power_state power_poll(bool waiting_for_bike)
 
 	switch (state) {
 	case POWER_IDLE:
+		request_poll(pressed);
 		auto_off_poll(now, waiting_for_bike, pressed);
 		if (!pressed) {
 			pressed_since = -1;
@@ -246,7 +273,8 @@ enum power_state power_poll(bool waiting_for_bike)
 			break;
 		}
 		if (!pressed) {
-			power_off();
+			/* A low battery request meanwhile keeps its own melody. */
+			power_off(atomic_get(&off_request) != 0);
 		}
 		break;
 	}
@@ -261,6 +289,12 @@ enum power_state power_poll(bool waiting_for_bike)
 	/* No button to turn the device on again: no auto power off either. */
 	ARG_UNUSED(waiting_for_bike);
 	return POWER_IDLE;
+}
+
+void power_request_off(enum power_off_reason reason)
+{
+	/* No button to power on again: ignored (power.h). */
+	ARG_UNUSED(reason);
 }
 
 #endif /* sw0 */
