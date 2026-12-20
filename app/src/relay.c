@@ -29,6 +29,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/printk.h>
 
+#include "diag.h"
 #include "downstream.h"
 #include "relay.h"
 #include "ui.h"
@@ -71,7 +72,6 @@ BUILD_ASSERT(CONFIG_BT_ATT_TX_COUNT >= TX_INFLIGHT_MAX + 3,
 #define RELAY_CHECK_MS 1000
 
 /* Diagnostic counters are logged at this period (design section 8). */
-#define DIAG_PERIOD_MS 60000
 
 struct fwd_item {
 	uint8_t len;
@@ -85,14 +85,6 @@ K_MSGQ_DEFINE(relay_evt_q, sizeof(struct relay_evt), RELAY_EVT_QUEUE_LEN, 4);
 K_MSGQ_DEFINE(fwd_q, sizeof(struct fwd_item), CONFIG_APP_FWD_QUEUE_LEN, 1);
 
 /* Diagnostic counters (design section 8), updated from any thread. */
-static atomic_t cnt_rx;
-static atomic_t cnt_sent;
-static atomic_t cnt_drop_full;
-static atomic_t cnt_drop_long;
-static atomic_t cnt_drop_no_down;
-static atomic_t cnt_send_err;
-static atomic_t cnt_cp_err;
-static atomic_t cnt_evt_full;
 
 /*
  * Published for other threads. Written on relay_wq, except where noted;
@@ -164,7 +156,6 @@ static void send_handler(struct k_work *work);
 static void tx_guard_handler(struct k_work *work);
 static void relay_check_handler(struct k_work *work);
 static void hold_handler(struct k_work *work);
-static void diag_handler(struct k_work *work);
 
 static K_WORK_DEFINE(evt_work, evt_work_handler);
 static K_WORK_DEFINE(init_work, init_work_handler);
@@ -176,7 +167,6 @@ static K_WORK_DELAYABLE_DEFINE(send_work, send_handler);
 static K_WORK_DELAYABLE_DEFINE(tx_guard_work, tx_guard_handler);
 static K_WORK_DELAYABLE_DEFINE(relay_check_work, relay_check_handler);
 static K_WORK_DELAYABLE_DEFINE(hold_work, hold_handler);
-static K_WORK_DELAYABLE_DEFINE(diag_work, diag_handler);
 
 static const char *const state_names[] = {
 	[RELAY_ADVERTISING] = "ADVERTISING",
@@ -189,7 +179,7 @@ static const char *const state_names[] = {
 
 uint32_t relay_sent_count(void)
 {
-	return (uint32_t)atomic_get(&cnt_sent);
+	return diag_get(DIAG_SENT);
 }
 
 const char *relay_state_name(enum relay_state s)
@@ -400,14 +390,14 @@ static void send_handler(struct k_work *work)
 		}
 
 		if (down_conn == NULL || !downstream_subscribed(down_conn)) {
-			atomic_inc(&cnt_drop_no_down);
+			diag_count(DIAG_DROP_NO_DOWN);
 			slot_full = false;
 			continue;
 		}
 
 		/* Second length check: what downstream can carry (FR-103). */
 		if (slot.len > bt_gatt_get_mtu(down_conn) - 3) {
-			atomic_inc(&cnt_drop_long);
+			diag_count(DIAG_DROP_LONG);
 			slot_full = false;
 			continue;
 		}
@@ -418,7 +408,7 @@ static void send_handler(struct k_work *work)
 		if (err == 0) {
 			char hex[HEX_STR_LEN(FWD_MAX_LEN)];
 
-			atomic_inc(&cnt_sent);
+			diag_count(DIAG_SENT);
 			session_sent();
 			hex_str(hex, sizeof(hex), slot.data, slot.len);
 			if (!first_fwd_logged) {
@@ -451,7 +441,7 @@ static void send_handler(struct k_work *work)
 			return;
 		}
 
-		atomic_inc(&cnt_send_err);
+		diag_send_error(err);
 		LOG_WRN("downstream notify failed (err %d), dropped", err);
 		slot_full = false;
 	}
@@ -496,16 +486,16 @@ void relay_up_notify(const uint8_t *data, uint16_t len)
 {
 	struct fwd_item item;
 
-	atomic_inc(&cnt_rx);
+	diag_count(DIAG_RX);
 	atomic_set(&last_rx, (atomic_val_t)k_uptime_get_32());
 
 	/* First length check: the buffer size. */
 	if (len > FWD_MAX_LEN) {
-		atomic_inc(&cnt_drop_long);
+		diag_count(DIAG_DROP_LONG);
 		return;
 	}
 	if (!atomic_get(&down_ready)) {
-		atomic_inc(&cnt_drop_no_down);
+		diag_count(DIAG_DROP_NO_DOWN);
 		return;
 	}
 
@@ -518,7 +508,7 @@ void relay_up_notify(const uint8_t *data, uint16_t len)
 		struct fwd_item old;
 
 		(void)k_msgq_get(&fwd_q, &old, K_NO_WAIT);
-		atomic_inc(&cnt_drop_full);
+		diag_count(DIAG_DROP_FULL);
 		(void)k_msgq_put(&fwd_q, &item, K_NO_WAIT);
 	}
 
@@ -561,20 +551,6 @@ static void hold_handler(struct k_work *work)
 	/* Advertising keeps running; up_conn_gone() follows. */
 	set_state(RELAY_ADVERTISING);
 	up_close();
-}
-
-static void diag_handler(struct k_work *work)
-{
-	ARG_UNUSED(work);
-
-	LOG_INF("stats rx %ld sent %ld drop full %ld long %ld no-down %ld send-err %ld "
-	        "cp-err %ld evt-full %ld",
-	        (long)atomic_get(&cnt_rx), (long)atomic_get(&cnt_sent),
-	        (long)atomic_get(&cnt_drop_full), (long)atomic_get(&cnt_drop_long),
-	        (long)atomic_get(&cnt_drop_no_down), (long)atomic_get(&cnt_send_err),
-	        (long)atomic_get(&cnt_cp_err), (long)atomic_get(&cnt_evt_full));
-
-	k_work_reschedule_for_queue(&relay_wq, &diag_work, K_MSEC(DIAG_PERIOD_MS));
 }
 
 /* ---------- Upstream ---------- */
@@ -678,6 +654,7 @@ static void up_conn_gone(struct bt_conn *conn, uint8_t reason)
 	}
 
 	LOG_INF("upstream gone (reason 0x%02x)", reason);
+	diag_disconnected(DIAG_LINK_UP, reason);
 
 	/* Lost by itself before the subscription: count it as a link
 	 * failure, whichever of the events came first. */
@@ -859,7 +836,7 @@ void relay_cp_done(uint8_t err)
 
 	atomic_clear(&cp_busy);
 	if (err) {
-		atomic_inc(&cnt_cp_err);
+		diag_count(DIAG_CP_ERR);
 	}
 	(void)relay_post(&evt);
 }
@@ -872,7 +849,7 @@ static void on_cp_write(uint8_t value)
 	if (up_conn == NULL || up_closing || handle == 0) {
 		/* Downstream already got success; log and count. */
 		LOG_WRN("Control Point 0x%02x: upstream gone", value);
-		atomic_inc(&cnt_cp_err);
+		diag_count(DIAG_CP_ERR);
 		atomic_clear(&cp_busy);
 		return;
 	}
@@ -881,7 +858,7 @@ static void on_cp_write(uint8_t value)
 	if (err) {
 		/* No callback follows. */
 		LOG_WRN("Control Point 0x%02x: upstream write failed (err %d)", value, err);
-		atomic_inc(&cnt_cp_err);
+		diag_count(DIAG_CP_ERR);
 		atomic_clear(&cp_busy);
 		return;
 	}
@@ -944,6 +921,7 @@ static void on_down_disconnected(struct bt_conn *conn, uint8_t reason)
 	}
 
 	LOG_INF("downstream disconnected (reason 0x%02x)", reason);
+	diag_disconnected(DIAG_LINK_DOWN, reason);
 
 	(void)k_work_cancel_delayable(&subscribe_timeout_work);
 	(void)k_work_cancel_delayable(&relay_check_work);
@@ -1112,7 +1090,7 @@ static void evt_work_handler(struct k_work *work)
 int relay_post(const struct relay_evt *evt)
 {
 	if (k_msgq_put(&relay_evt_q, evt, K_NO_WAIT) != 0) {
-		atomic_inc(&cnt_evt_full);
+		diag_count(DIAG_EVT_FULL);
 		LOG_WRN("event queue full, event %d dropped", evt->type);
 		if (evt->conn != NULL) {
 			bt_conn_unref(evt->conn);
@@ -1157,7 +1135,6 @@ static void init_work_handler(struct k_work *work)
 	bt_ready = true;
 	set_state(RELAY_ADVERTISING);
 	adv_begin();
-	k_work_reschedule_for_queue(&relay_wq, &diag_work, K_MSEC(DIAG_PERIOD_MS));
 }
 
 int relay_init(void)
