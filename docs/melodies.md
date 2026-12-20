@@ -83,11 +83,11 @@ Change `app/src/melodies/default.h` itself and commit it. Do not point `app/prj.
 
 `app/src/buzzer.c` applies these whatever the file contains:
 
-| Limit      | Value                    | Reason                                                                                                  |
-|------------|--------------------------|---------------------------------------------------------------------------------------------------------|
-| Duty cycle | 50 %                     | Buzzer rating                                                                                           |
-| One tone   | 1 s at most              | Buzzer rating; a guard timer stops the buzzer                                                           |
-| One melody | 2 s at most, then cut    | The melodies block the main thread; the power on melody plays before the first feed of the 4 s watchdog |
-| Frequency  | 100 Hz–10 kHz, else rest | Guard against typos                                                                                     |
+| Limit      | Value                                           | Reason                                                                                                                           |
+|------------|-------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| Duty cycle | 50 %                                            | Buzzer rating                                                                                                                    |
+| One tone   | 1 s at most                                     | Buzzer rating; a guard timer stops the buzzer                                                                                    |
+| One melody | Power on 2 s, power off 2.5 s at most, then cut | The melodies block the main thread. Power on plays before the first feed of the 4 s watchdog; power off plays right after a feed |
+| Frequency  | 100 Hz–10 kHz, else rest                        | Guard against typos                                                                                                              |
 
 On the MeshTracker X1, tones from about 392 Hz to 4.2 kHz are clearly audible ([board checks](boards/meshtracker_x1.md#hardware-checks)). Boards without a buzzer ignore the melody file.
