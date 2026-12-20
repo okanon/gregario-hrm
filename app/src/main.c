@@ -50,9 +50,11 @@ static void log_heartbeat(void)
 	LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
 	        safety_wdt_status(), relay_state_name(relay_state_get()));
 	/* batt: last reading (higher while charging on USB); on-battery: the
-	 * last reading without USB power and its age. -1: none yet. */
-	LOG_INF("battery batt=%dmV usb=%d on-battery=%dmV (%us ago)", battery_mv(),
-	        safety_usb_powered(), batt_only_mv, batt_only_mv < 0 ? 0U : batt_age_s);
+	 * last reading without USB power and its age. -1: none yet. low: the
+	 * low battery warning is on. */
+	LOG_INF("battery batt=%dmV usb=%d on-battery=%dmV (%us ago) low=%d", battery_mv(),
+	        safety_usb_powered(), batt_only_mv, batt_only_mv < 0 ? 0U : batt_age_s,
+	        battery_low());
 
 	if (downstream_identity(&name, &addr)) {
 		LOG_INF("identity %s on %s, name \"%s\", address %s", APP_VERSION_STRING,

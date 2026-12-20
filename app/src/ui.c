@@ -11,6 +11,7 @@
  */
 
 #include "ui.h"
+#include "battery.h"
 #include "buzzer.h"
 #include "safety.h"
 
@@ -33,6 +34,10 @@ LOG_MODULE_REGISTER(ui, CONFIG_APP_LOG_LEVEL);
 #define FLASH_MS      50
 #define SLOW_BLINK_MS 2000
 #define FAST_BLINK_MS 500
+/* Low battery: a red flash this often, on top of the state pattern, and
+ * not within LOW_BATT_GAP_MS of a state flash so that both stay visible. */
+#define LOW_BATT_FLASH_MS 10000
+#define LOW_BATT_GAP_MS   300
 /* Button feedback: quick blue blinks, each FEEDBACK_STEP_MS on, then off. */
 #define FEEDBACK_STEP_MS 120
 
@@ -94,7 +99,9 @@ static const struct pattern *current;
 static atomic_t feedback_steps;
 static atomic_t muted;
 static int64_t last_flash;
+static int64_t last_low_flash;
 static uint32_t last_sent;
+static bool was_low;
 
 /* Light the channels in mask; COLOUR_OFF turns the LED off. Also called
  * from the flash timer (interrupt context): gpio_pin_set_dt() on the nRF
@@ -201,7 +208,8 @@ bool ui_muted(void)
 
 /*
  * Event sounds. They differ by count and length, not by pitch (FR-405),
- * and stay in the 2-4 kHz band where the buzzer is loud.
+ * and stay in the 2-4 kHz band where the buzzer is loud, except the low
+ * battery sound (about 1 kHz, still clearly audible on the X1).
  */
 #define TONE_HZ 3136 /* G7 */
 
@@ -220,6 +228,11 @@ static const struct buzzer_tone snd_relay_started[] = {
 static const struct buzzer_tone snd_hr_lost[] = {
 	{ 2093, 400 }, { 0, 200 }, { 2093, 400 },
 };
+/* The one low sound, so that it is not mistaken for the others; the
+ * default low battery power off melody (buzzer.c) is the same. */
+static const struct buzzer_tone snd_low_battery[] = {
+	{ 1047, 200 }, { 0, 150 }, { 1047, 200 }, { 0, 150 }, { 1047, 200 },
+};
 
 static const struct {
 	const char *name;
@@ -232,6 +245,8 @@ static const struct {
 	[UI_SOUND_RELAY_STARTED] = { "relay started", snd_relay_started,
 				     ARRAY_SIZE(snd_relay_started) },
 	[UI_SOUND_HR_LOST] = { "heart rate lost", snd_hr_lost, ARRAY_SIZE(snd_hr_lost) },
+	[UI_SOUND_LOW_BATTERY] = { "low battery", snd_low_battery,
+				   ARRAY_SIZE(snd_low_battery) },
 };
 
 void ui_sound(enum ui_sound sound)
@@ -247,10 +262,31 @@ void ui_sound(enum ui_sound sound)
 	buzzer_request(sounds[sound].tones, sounds[sound].count, (uint8_t)sound);
 }
 
-void ui_update(enum relay_state rs, enum power_state ps)
+/* Low battery: the sound once when it starts (FR-404), then a red flash
+ * every LOW_BATT_FLASH_MS between the state flashes. */
+static void low_battery_update(const struct pattern *p, int64_t now)
 {
-	const struct pattern *p = pattern_for(rs, ps);
-	int64_t now = k_uptime_get();
+	bool low = battery_low();
+
+	if (low && !was_low) {
+		ui_sound(UI_SOUND_LOW_BATTERY);
+		/* First flash after a full period: the sound comes first. */
+		last_low_flash = now;
+	}
+	was_low = low;
+
+	if (!low || p->kind == PATTERN_STEADY || atomic_get(&feedback_steps) != 0) {
+		return;
+	}
+	if (now - last_low_flash >= LOW_BATT_FLASH_MS && now - last_flash >= LOW_BATT_GAP_MS) {
+		leds_set(COLOUR_RED);
+		k_timer_start(&flash_timer, K_MSEC(FLASH_MS), K_NO_WAIT);
+		last_low_flash = now;
+	}
+}
+
+static void state_update(const struct pattern *p, int64_t now)
+{
 	uint32_t sent = relay_sent_count();
 
 	/* The power off request wins over a button feedback. */
@@ -294,4 +330,15 @@ void ui_update(enum relay_state rs, enum power_state ps)
 	case PATTERN_STEADY:
 		break;
 	}
+}
+
+void ui_update(enum relay_state rs, enum power_state ps)
+{
+	const struct pattern *p = pattern_for(rs, ps);
+	int64_t now = k_uptime_get();
+
+	state_update(p, now);
+	/* After the state pattern, so that a state flash in this same call
+	 * cannot hide the red one. */
+	low_battery_update(p, now);
 }

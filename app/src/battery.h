@@ -5,7 +5,11 @@
  * (ADC channel, ratio, switch in power-gpios). Without it, there is no
  * battery measurement and battery_mv() returns -1.
  *
- * Stage A: measure and log only. No warning, no power off.
+ * Low battery (FR-504): below CONFIG_APP_BATT_WARN_MV the battery is "low"
+ * (battery_low()); at or below CONFIG_APP_BATT_CUTOFF_MV battery.c asks
+ * power.c to power off (power_request_off()). Each needs
+ * BATT_CONFIRM_COUNT readings in a row, and neither is checked on USB
+ * power.
  *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0
@@ -14,6 +18,7 @@
 #ifndef BATTERY_H_
 #define BATTERY_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /** Set up the ADC and the divider switch (off), start measuring. Call once
@@ -36,5 +41,12 @@ int battery_mv_on_battery(uint32_t *age_s);
  * latches keep their level while the chip is off.
  */
 void battery_shutdown(void);
+
+/**
+ * Whether the battery is low (below the warning threshold, confirmed). Set
+ * once confirmed and kept until USB power is seen, so that it does not
+ * flicker; false on boards without battery measurement. Any thread.
+ */
+bool battery_low(void);
 
 #endif /* BATTERY_H_ */

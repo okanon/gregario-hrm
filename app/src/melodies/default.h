@@ -3,9 +3,14 @@
  *
  * A melody file defines melody_power_on[] and melody_power_off[] as
  * arrays of struct buzzer_tone (buzzer.h); it is included by buzzer.c only.
+ * It may also define melody_low_battery[], played instead of the power off
+ * melody at the low battery cut-off, together with
+ * #define MELODY_HAS_LOW_BATTERY; without it buzzer.c plays three low
+ * tones (the low battery warning sound).
  * Select another file with CONFIG_APP_MELODY_FILE. Whatever the file
  * contains, buzzer.c keeps the limits: duty 50 %, each tone at most 1 s,
- * each melody at most 2 s, frequencies outside 100 Hz-10 kHz silent.
+ * power on at most 2 s, power off and low battery at most 2.5 s,
+ * frequencies outside 100 Hz-10 kHz silent.
  *
  * SPDX-FileCopyrightText: Copyright (c) 2026 okanon
  * SPDX-License-Identifier: Apache-2.0

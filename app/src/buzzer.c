@@ -54,6 +54,15 @@ LOG_MODULE_REGISTER(buzzer, CONFIG_APP_LOG_LEVEL);
  * (app/CMakeLists.txt passes its full path). */
 #include APP_MELODY_FILE
 
+/* A melody file may define melody_low_battery[] (with #define
+ * MELODY_HAS_LOW_BATTERY); otherwise the low battery power off plays the
+ * warning sound of ui.c: three low tones. */
+#ifndef MELODY_HAS_LOW_BATTERY
+static const struct buzzer_tone melody_low_battery[] = {
+	{ 1047, 200 }, { 0, 150 }, { 1047, 200 }, { 0, 150 }, { 1047, 200 },
+};
+#endif
+
 static const struct pwm_dt_spec buzzer = PWM_DT_SPEC_GET(DT_ALIAS(buzzer));
 static const struct gpio_dt_spec rail =
 	GPIO_DT_SPEC_GET(DT_NODELABEL(sensor_power), enable_gpios);
@@ -268,10 +277,14 @@ void buzzer_power_on(void)
 	play(melody_power_on, ARRAY_SIZE(melody_power_on), MELODY_ON_MAX_MS);
 }
 
-void buzzer_power_off(void)
+void buzzer_power_off(bool low_battery)
 {
 	player_shut_down();
-	play(melody_power_off, ARRAY_SIZE(melody_power_off), MELODY_OFF_MAX_MS);
+	if (low_battery) {
+		play(melody_low_battery, ARRAY_SIZE(melody_low_battery), MELODY_OFF_MAX_MS);
+	} else {
+		play(melody_power_off, ARRAY_SIZE(melody_power_off), MELODY_OFF_MAX_MS);
+	}
 }
 
 #else /* no buzzer */
@@ -287,8 +300,9 @@ void buzzer_power_on(void)
 {
 }
 
-void buzzer_power_off(void)
+void buzzer_power_off(bool low_battery)
 {
+	ARG_UNUSED(low_battery);
 }
 
 #endif
