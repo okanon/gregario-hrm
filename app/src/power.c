@@ -15,6 +15,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "battery.h"
 #include "buzzer.h"
 #include "power.h"
 #include "relay.h"
@@ -48,7 +49,8 @@ static const struct gpio_dt_spec unused_gpios[] = {
 	/* P1.05: haptic driver (DRV2605) enable. Held low so that the driver
 	 * stays in standby while the rail is on for the buzzer. */
 	UNUSED_GPIO(DT_NODELABEL(haptic), en_gpios)
-	/* P1.06: battery ADC divider (to be switched on only while measuring). */
+	/* P1.06: battery ADC divider. battery.c switches it on only while it
+	 * measures; kept low here at start and before System OFF. */
 	UNUSED_GPIO(DT_NODELABEL(vbat_enable), enable_gpios)
 	/* P0.15: QSPI flash rail. */
 	UNUSED_GPIO(DT_NODELABEL(flash_power), enable_gpios)
@@ -166,6 +168,9 @@ static FUNC_NORETURN void power_off(void)
 
 	/* Before the rails go off: the buzzer runs from the sensor rail. */
 	buzzer_power_off();
+
+	/* No measurement may switch the battery divider on after this. */
+	battery_shutdown();
 
 	peripherals_off();
 
