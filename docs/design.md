@@ -153,16 +153,18 @@ sequenceDiagram
 
 The heart rate sounds (6.3) follow a *relay session*, not the state, because the upstream link can drop and come back several times during a ride.
 
-| Event                                                                                                                            | Session                                                                    |
-|----------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| First notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                      |
-| Entering `ADVERTISING` (downstream gone and upstream released), manual rescan                                                    | Session ends (no sound)                                                    |
-| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                 | Session continues; the no-notification time restarts from now, so no sound |
-| No notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                 |
-| Notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                    |
+| Event                                                                                                                            | Session                                                                                                          |
+|----------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| First notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                                                            |
+| Entering `ADVERTISING` (downstream gone and upstream released)                                                                   | Session ends (no sound)                                                                                          |
+| Manual rescan during a session                                                                                                   | Session continues; the no-notification time restarts from now, and the next notification plays "heart rate back" |
+| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                 | Session continues; the no-notification time restarts from now, so no sound                                       |
+| No notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                                                       |
+| Notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                                                          |
 
 - A short link drop that recovers within 30 s makes no sound. A long one, including the phone app quitting or the phone going out of range, gives "heart rate lost" even though the state is `SCANNING` and not `NO_SIGNAL`.
 - Reconnecting during a session never plays "relay started" again.
+- A manual rescan keeps the session because some phone apps (AirHRM) keep the link and the heart rate service while they do not send: the device connects again at once but no data comes. With the session kept, the rider still hears "heart rate lost" 30 s and 1 min later, or "heart rate back" when data comes.
 - A short bike computer drop or a stop that ends in `HOLDING` keeps the session, in line with "no sound for `HOLDING`" (6.3). Only when the hold time runs out, or upstream is lost in `HOLDING`, does the next connection start a new session with the "relay started" sound.
 - No heart rate sounds play in `HOLDING`: there is no bike computer to show heart rate to.
 
@@ -300,15 +302,16 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 ### 6.2 LED
 
-| State                                          | Pattern                                                 |
-|------------------------------------------------|---------------------------------------------------------|
-| `ADVERTISING`                                  | Blue, slow blink (every 2 s)                            |
-| `SCANNING`, `CONNECTING`                       | Blue, fast blink (every 0.5 s)                          |
-| `RELAYING`                                     | Green, one short flash per forwarded notification       |
-| `NO_SIGNAL`                                    | Yellow, fast blink (every 0.5 s)                        |
-| `HOLDING`                                      | Yellow, slow blink (every 2 s)                          |
-| Waiting for button release before power off    | Red, steady                                             |
-| Low battery (below the warning threshold, 7.3) | Red short flash every 10 s, on top of the state pattern |
+| State                                                            | Pattern                                                 |
+|------------------------------------------------------------------|---------------------------------------------------------|
+| `ADVERTISING`                                                    | Blue, slow blink (every 2 s)                            |
+| `SCANNING`, `CONNECTING`                                         | Blue, fast blink (every 0.5 s)                          |
+| `RELAYING`, before the first notification on a new upstream link | Cyan, fast blink (every 0.5 s)                          |
+| `RELAYING`                                                       | Green, one short flash per forwarded notification       |
+| `NO_SIGNAL`                                                      | Yellow, fast blink (every 0.5 s)                        |
+| `HOLDING`                                                        | Yellow, slow blink (every 2 s)                          |
+| Waiting for button release before power off                      | Red, steady                                             |
+| Low battery (below the warning threshold, 7.3)                   | Red short flash every 10 s, on top of the state pattern |
 
 - White is never used: the bootloader shows white in DFU (FR-402).
 - Flashes are short (about 50 ms on) to save power (NFR-402).
