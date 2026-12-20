@@ -410,7 +410,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 
   ```
   heartbeat uptime=60s wdt=armed(4000ms,err=0) relay=RELAYING
-  identity 0.1.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
+  identity 0.2.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
   ```
 
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).

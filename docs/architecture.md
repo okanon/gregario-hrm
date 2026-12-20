@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -346,7 +346,7 @@ flowchart TD
 ```
 
 - A board definition taken from another project is added to the SBOM as an extra component.
-- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.1.0 on <board>`) and matches the release tag (`v0.1.0`).
+- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.2.0 on <board>`) and matches the release tag (`v0.2.0`).
 - Development happens in the Dev Container (`.devcontainer/`). The container has no access to devices. Writing firmware is done by a person on the host.
 - *(Planned)* CI checks every board's build, because a bad image on a board without a debug port cannot be fixed with a debugger. A failed check fails the build:
     - every UF2 block lies in the accepted range (NFR-106);
