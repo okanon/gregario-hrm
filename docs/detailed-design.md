@@ -233,11 +233,12 @@ flowchart TD
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
 - **Flush**: on any disconnect, `relay_wq` purges `fwd_q`, clears the slot and cancels the 20 ms retry work. A retry left pending would otherwise run on the next connection.
 - **No-signal time**: each upstream notification stores `k_uptime_get()` in an atomic `last_rx`. On entering `RELAYING` (from `CONNECTING` or `HOLDING`), `relay_wq` sets `last_rx` to the current time, so the 1 s check cannot fall into `NO_SIGNAL` at once.
-- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream) and `lost_warnings` (0, 1 or 2). The same 1 s check work runs while downstream is connected, in every state:
+- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream), `lost_warnings` (0, 1 or 2) and `back_pending`. The same 1 s check work runs while downstream is connected, in every state:
     - first successful send with `session_active == false`: set it, request "relay started";
-    - successful send with `lost_warnings > 0`: request "heart rate back", reset `lost_warnings`;
-    - `session_active` and `now − last_sent` ≥ 30 s with `lost_warnings == 0`, or ≥ 90 s with `lost_warnings == 1`: request "heart rate lost", increment `lost_warnings`;
-    - entering `ADVERTISING` or manual rescan: clear `session_active` and `lost_warnings`;
+    - successful send with `back_pending`: request "heart rate back", clear `back_pending` and `lost_warnings`;
+    - `session_active` and `now − last_sent` ≥ 30 s with `lost_warnings == 0`, or ≥ 90 s with `lost_warnings == 1`: request "heart rate lost", increment `lost_warnings`, set `back_pending`;
+    - manual rescan during a session: keep the session, set `last_sent` to the current time, clear `lost_warnings`, set `back_pending`;
+    - entering `ADVERTISING`: clear `session_active`, `lost_warnings` and `back_pending`;
     - `HOLDING` → `RELAYING`: keep the session and set `last_sent` to the current time;
     - in `HOLDING` the check does not run (it runs only while downstream is connected).
 
