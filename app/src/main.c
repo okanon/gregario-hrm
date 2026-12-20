@@ -23,6 +23,7 @@
 
 #include "button.h"
 #include "buzzer.h"
+#include "diag.h"
 #include "power.h"
 #include "relay.h"
 #include "safety.h"
@@ -42,6 +43,7 @@ int main(void)
 
 	ui_init();
 	button_init();
+	diag_init();
 	buzzer_power_on();
 
 	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
