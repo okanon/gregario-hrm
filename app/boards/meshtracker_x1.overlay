@@ -48,3 +48,13 @@
 		output-low;
 	};
 };
+
+/*
+ * Console transmit buffer (default 1024 bytes). Until a host opens the port,
+ * log output collects here and is dropped once it is full, so the lines at
+ * start were lost (docs/design.md section 8). 4 KiB keeps them; it costs
+ * 3 KiB of RAM. Output still never blocks (FR-605).
+ */
+&cdc_acm_uart {
+	tx-fifo-size = <4096>;
+};

@@ -99,7 +99,12 @@ static const struct bt_gatt_attr *hrm_attr;
  * (FR-202), so the name is too. Set once in downstream_init().
  */
 #define NAME_SUFFIX_LEN 5 /* " A1B2" */
-static char device_name[sizeof(CONFIG_BT_DEVICE_NAME) + NAME_SUFFIX_LEN];
+static char device_name[sizeof(CONFIG_BT_DEVICE_NAME) + NAME_SUFFIX_LEN] = CONFIG_BT_DEVICE_NAME;
+
+/* Identity address as text, for the heartbeat (downstream_identity()). */
+static char id_addr_str[BT_ADDR_LE_STR_LEN];
+/* Set once device_name and id_addr_str are final; read from any thread. */
+static atomic_t identity_ready;
 
 /* Legacy advertising carries at most 31 bytes: each element takes its
  * length plus 2 (length and type). */
@@ -128,8 +133,10 @@ static void device_name_init(void)
 	bt_id_get(&id, &count);
 	if (count == 0) {
 		LOG_WRN("no identity address, name without suffix");
+		atomic_set(&identity_ready, 1);
 		return;
 	}
+	bt_addr_le_to_str(&id, id_addr_str, sizeof(id_addr_str));
 
 	/* val[] is little-endian: val[1] val[0] are the last two bytes as
 	 * printed ("C0:11:22:33:A1:B2" gives "A1B2"). */
@@ -140,12 +147,25 @@ static void device_name_init(void)
 	err = bt_set_name(device_name);
 	if (err) {
 		LOG_WRN("bt_set_name failed (err %d), name without suffix", err);
+		strncpy(device_name, CONFIG_BT_DEVICE_NAME, sizeof(device_name));
+		atomic_set(&identity_ready, 1);
 		return;
 	}
 
 	ad[AD_NAME].data = (const uint8_t *)device_name;
 	ad[AD_NAME].data_len = strlen(device_name);
+	atomic_set(&identity_ready, 1);
 	LOG_INF("device name \"%s\"", device_name);
+}
+
+bool downstream_identity(const char **name, const char **addr)
+{
+	if (!atomic_get(&identity_ready)) {
+		return false;
+	}
+	*name = device_name;
+	*addr = id_addr_str[0] != '\0' ? id_addr_str : "none";
+	return true;
 }
 
 /* Written from relay_wq and the Bluetooth RX thread (connected()). */

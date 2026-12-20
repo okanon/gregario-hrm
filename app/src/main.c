@@ -24,6 +24,7 @@
 #include "button.h"
 #include "buzzer.h"
 #include "diag.h"
+#include "downstream.h"
 #include "power.h"
 #include "relay.h"
 #include "safety.h"
@@ -32,9 +33,28 @@
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 /* Status line with the watchdog state (AGENTS.md checks it on hardware):
- * once at start, then at this interval. */
+ * once at start, then at this interval. Each heartbeat also repeats the
+ * version, device name and address, so that a console opened after start
+ * still shows them (the lines at start may be lost, docs/design.md 8). */
 #define HEARTBEAT_INTERVAL_MS 60000
 #define TICKS_PER_HEARTBEAT   (HEARTBEAT_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
+
+static void log_heartbeat(void)
+{
+	const char *name;
+	const char *addr;
+
+	LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
+	        safety_wdt_status(), relay_state_name(relay_state_get()));
+
+	if (downstream_identity(&name, &addr)) {
+		LOG_INF("identity %s on %s, name \"%s\", address %s", APP_VERSION_STRING,
+		        CONFIG_BOARD_TARGET, name, addr);
+	} else {
+		LOG_INF("identity %s on %s, Bluetooth not ready", APP_VERSION_STRING,
+		        CONFIG_BOARD_TARGET);
+	}
+}
 
 int main(void)
 {
@@ -59,8 +79,7 @@ int main(void)
 
 		if (++hb_tick >= TICKS_PER_HEARTBEAT) {
 			hb_tick = 0;
-			LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
-			        safety_wdt_status(), relay_state_name(relay_state_get()));
+			log_heartbeat();
 		}
 
 		enum power_state ps = power_poll();
