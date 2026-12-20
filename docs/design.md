@@ -10,7 +10,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented; auto power off, Bluetooth shutdown at power off and battery handling are not yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-20. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off and auto power off; battery handling is not yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 
@@ -361,12 +361,13 @@ sequenceDiagram
     Note over H: System OFF (wake on button or USB)
 ```
 
-- Disconnecting first lets the bike computer notice at once (FR-502).
+- Disconnecting first lets the bike computer notice at once (FR-502). The disconnect reason is `0x15` (remote device terminated because of power off). If the links are not closed within 500 ms, power off goes on anyway.
+- A USB cable plugged in during these steps (about 2.5 s) is not checked again: the device then enters System OFF on USB power, and a button press or plugging USB in again turns it on.
 - Power off is never entered on USB power (FR-505).
 
 ### 7.2 Auto power off
 
-- Without USB power, if the device stays in `ADVERTISING` for 10 min *(initial)*, it powers off through the same steps as 7.1 (FR-503). The time counts from entering `ADVERTISING` or from unplugging USB, whichever is later, so unplugging USB while waiting starts the count.
+- Without USB power, if the device stays in `ADVERTISING` for 10 min *(initial)*, it powers off through the same steps as 7.1 (FR-503). The time counts from entering `ADVERTISING` or from unplugging USB, whichever is later, so unplugging USB while waiting starts the count. Only boards with a user button power off by themselves, because the button turns them on again.
 
 ### 7.3 Low battery (boards with battery measurement)
 
