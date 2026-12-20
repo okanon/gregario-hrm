@@ -214,12 +214,12 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 ### 5.5 Portability and maintainability
 
-| ID      | Requirement                                                                                                                                                                                   |
-|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| NFR-501 | The same application code **must** build for every supported board. Board differences are handled in devicetree and overlays, not by board checks in code.                                    |
-| NFR-502 | New drivers and configuration **should** be tried on a development board before the product board.                                                                                            |
-| NFR-503 | Tunable values (timeouts, thresholds, radio parameters) **should** be build-time configuration options.                                                                                       |
-| NFR-504 | Adding a board that meets the board contract ([architecture](architecture.md)) **should** need only a board definition, an overlay and a board document, without changes to application code. |
+| ID      | Requirement                                                                                                                                                                                                                                          |
+|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| NFR-501 | The same application code **must** build for every supported board. Board differences are handled in devicetree and overlays, not by board checks in code.                                                                                           |
+| NFR-502 | New drivers and configuration **should** be tried on a development board before the product board when the development board has the hardware. Parts that only the product board has are tried on it directly, with the recovery paths kept working. |
+| NFR-503 | Tunable values (timeouts, thresholds, radio parameters) **should** be build-time configuration options.                                                                                                                                              |
+| NFR-504 | Adding a board that meets the board contract ([architecture](architecture.md)) **should** need only a board definition, an overlay and a board document, without changes to application code.                                                        |
 
 ### 5.6 Licensing
 

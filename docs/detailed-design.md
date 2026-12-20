@@ -36,7 +36,7 @@ app/
     ├── button.c/h          Click counting                            (exists)
     ├── ui.c/h              LED patterns, sound requests, mute        (exists)
     ├── diag.c/h            Counters, periodic log                    (exists)
-    └── battery.c/h         Battery measurement                       (planned)
+    └── battery.c/h         Battery measurement                       (exists)
 ```
 
 Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier: Apache-2.0`. Comments in code are in English.
@@ -401,12 +401,13 @@ flowchart TD
 - While shutting down, `relay_wq` handles only the releases of the two links (`handle_evt_shutdown()`): it does not advertise, scan or connect again, and refuses a late downstream connection. A semaphore is given once both references are released.
 - Auto power off waits while the button is held, because a held button would wake the chip at once.
 
-### 11.5 Battery *(planned)*
+### 11.5 Battery *(measurement exists; warning and cut-off planned)*
 
-- The divider switch is on only during a measurement. When `vbatt` is added for a board, its switch moves from `vbat_enable` (parts to keep off) to `vbatt`'s `power-gpios`, owned by `battery.c`.
+- The divider switch is on only during a measurement: `battery.c` switches it on, waits `power-on-sample-delay-us` (10 ms on the X1) as a delayable work item, reads, and switches it off on every path before anything else. A `k_timer` switches it off after 50 ms at the latest, and `battery_shutdown()` stops measuring before System OFF. `power.c` still drives it low at start and before System OFF.
+- Every 60 s on the system work queue (the first 1 s after start). The heartbeat logs the last reading and the last one taken without USB power (`battery batt=... usb=... on-battery=...`), since readings while charging are higher.
 - The board describes the divider as a `voltage-divider` node `vbatt` (architecture, 2.2): ADC channel, resistor values and the switch (`power-gpios`). `battery.c` reads it with `VOLTAGE_DIVIDER_DT_SPEC_GET()` and `voltage_divider_scale_dt()` (`zephyr/drivers/adc/voltage_divider.h`), so the ratio is never in application code. Several samples are taken and averaged.
-- Readings below 0.5 V or at 5 V and above *(proposed limits for "invalid")* are ignored.
-- Warning and cut-off need several consecutive readings below the threshold *(proposed: 3 readings, 10 s apart)*.
+- Readings below 0.5 V or at 5 V and above are ignored.
+- Warning and cut-off *(planned)* need several consecutive readings below the threshold: after the first low reading, measure again every 10 s; 3 low readings in a row decide, one reading above starts over and returns to 60 s. Not on USB power; the count restarts on unplugging.
 - Cut-off calls `power_request_off(POWER_OFF_LOW_BATTERY)`; `battery` never powers off by itself.
 - Charger pins are never touched.
 
@@ -503,7 +504,7 @@ Stages 1–3 and stage 4 were checked on the product board (MeshTracker X1), wit
 At every stage:
 
 - The safety net still works: watchdog status in the log, DFU by 1200 bps touch, and DFU by button on boards with a button.
-- New drivers and configuration go to the development board first (NFR-502).
+- New drivers and configuration go to the development board first when it has the hardware; parts that only the product board has are tried there directly (NFR-502).
 - Tests that hang the firmware on purpose run only on boards with a reset button ([boards](boards/README.md)).
 
 ## 15. Open issues
