@@ -17,7 +17,9 @@
  */
 
 #include <app_version.h>
+#include <string.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
@@ -40,21 +42,48 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 #define HEARTBEAT_INTERVAL_MS 60000
 #define TICKS_PER_HEARTBEAT   (HEARTBEAT_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
 
+/*
+ * batt: last reading (higher while charging on USB); on-battery: the last
+ * reading without USB power and its age; "none" until there is one. low:
+ * the low battery warning is on. "n/a" on boards that do not measure the
+ * battery. The buffers are copied by the deferred logger (strings outside
+ * read-only memory).
+ */
+static void log_battery(void)
+{
+	char batt[16];
+	char on_batt[32];
+	uint32_t age_s;
+	int mv = battery_mv();
+	int only_mv = battery_mv_on_battery(&age_s);
+
+	if (!battery_supported()) {
+		LOG_INF("battery n/a");
+		return;
+	}
+
+	if (mv < 0) {
+		strcpy(batt, "none");
+	} else {
+		snprintk(batt, sizeof(batt), "%dmV", mv);
+	}
+	if (only_mv < 0) {
+		strcpy(on_batt, "none");
+	} else {
+		snprintk(on_batt, sizeof(on_batt), "%dmV (%us ago)", only_mv, age_s);
+	}
+	LOG_INF("battery batt=%s usb=%d on-battery=%s low=%d", batt, safety_usb_powered(),
+	        on_batt, battery_low());
+}
+
 static void log_heartbeat(void)
 {
 	const char *name;
 	const char *addr;
-	uint32_t batt_age_s;
-	int batt_only_mv = battery_mv_on_battery(&batt_age_s);
 
 	LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
 	        safety_wdt_status(), relay_state_name(relay_state_get()));
-	/* batt: last reading (higher while charging on USB); on-battery: the
-	 * last reading without USB power and its age. -1: none yet. low: the
-	 * low battery warning is on. */
-	LOG_INF("battery batt=%dmV usb=%d on-battery=%dmV (%us ago) low=%d", battery_mv(),
-	        safety_usb_powered(), batt_only_mv, batt_only_mv < 0 ? 0U : batt_age_s,
-	        battery_low());
+	log_battery();
 
 	if (downstream_identity(&name, &addr)) {
 		LOG_INF("identity %s on %s, name \"%s\", address %s", APP_VERSION_STRING,
