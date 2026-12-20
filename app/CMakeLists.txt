@@ -12,6 +12,8 @@ target_sources(app PRIVATE
 	src/power.c
 	src/buzzer.c
 	src/relay.c
+	src/relay_fwd.c
+	src/relay_up.c
 	src/downstream.c
 	src/upstream.c
 	src/log_format.c
