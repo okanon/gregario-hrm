@@ -494,11 +494,11 @@ The size is checked after each stage of section 14, and reported if it approache
 | 2     | Done (X1) | Upstream only: scan, connect, discover, subscribe as modules (from `mtu_probe`)                        | Development board                                                                                      | AirHRM and HeartCast connect; notifications arrive                      |
 | 3     | Done (X1) | Relay: state machine and forwarding                                                                    | Development board                                                                                      | Phone heart rate on the bike computer; disconnect, reconnect, 60 s hold |
 | 4     | Done (X1) | UI: LED, clicks, diagnostics, auto power off                                                           | Both                                                                                                   | Patterns per state; clicks need a board with a button                   |
-| 5     | Planned   | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
+| 5     | Done (X1) | Full check on the product board                                                                        | Product board                                                                                          | Stages 1–4; power off and DFU still work                                |
 | 6     | Done (X1) | Battery: measurement, warning, cut-off                                                                 | Product board (threshold logic first on the development board with simulated readings in a test build) | Thresholds, invalid readings ignored                                    |
 | 7     | Planned   | Long run                                                                                               | Product board                                                                                          | Real rides: drops and recovery, battery life                            |
 
-Stages 1–3 and stage 4 were checked on the product board (MeshTracker X1), without hang tests; from 2026-12-19 the X1 is the main test board. Results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
+Stages 1–6 were checked on the product board (MeshTracker X1), without hang tests; from 2026-12-19 the X1 is the main test board. Results are in [MeshTracker X1](boards/meshtracker_x1.md#hardware-checks).
 
 At every stage:
 
