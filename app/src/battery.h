@@ -21,9 +21,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <zephyr/devicetree.h>
+
 /** Set up the ADC and the divider switch (off), start measuring. Call once
  * from main(). */
 void battery_init(void);
+
+/** Whether this board measures the battery (it has a vbatt node). */
+static inline bool battery_supported(void)
+{
+	return DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(vbatt));
+}
 
 /** Last valid battery voltage in mV, or -1 if none yet. Any thread. */
 int battery_mv(void);
