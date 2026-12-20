@@ -114,8 +114,12 @@ static const struct gpio_dt_spec led_gpios[] = {
 	UNUSED_GPIO(DT_ALIAS(led_blue), gpios)
 };
 
+#define AUTO_OFF_MS ((int64_t)CONFIG_APP_AUTO_OFF_MIN * 60 * 1000)
+
 static enum power_state state = POWER_IDLE;
 static int64_t pressed_since = -1;
+/* Since when the relay waits for a bike computer on battery; -1 if not. */
+static int64_t idle_since = -1;
 static int64_t pending_since;
 /* After a cancelled power off, wait for a release before arming again. */
 static bool wait_release;
@@ -182,13 +186,32 @@ static FUNC_NORETURN void power_off(void)
 	sys_poweroff();
 }
 
-enum power_state power_poll(void)
+/* FR-503: on battery, power off after waiting long for a bike computer. */
+static void auto_off_poll(int64_t now, bool waiting_for_bike, bool pressed)
+{
+	if (!waiting_for_bike || safety_usb_powered()) {
+		idle_since = -1;
+		return;
+	}
+	if (idle_since < 0) {
+		idle_since = now;
+		return;
+	}
+	/* A held button would wake the chip at once (SENSE); wait for release. */
+	if (now - idle_since >= AUTO_OFF_MS && !pressed) {
+		LOG_INF("no bike computer for %d min on battery", CONFIG_APP_AUTO_OFF_MIN);
+		power_off();
+	}
+}
+
+enum power_state power_poll(bool waiting_for_bike)
 {
 	int64_t now = k_uptime_get();
 	bool pressed = button_pressed();
 
 	switch (state) {
 	case POWER_IDLE:
+		auto_off_poll(now, waiting_for_bike, pressed);
 		if (!pressed) {
 			pressed_since = -1;
 			wait_release = false;
@@ -228,8 +251,10 @@ enum power_state power_poll(void)
 
 #else /* !sw0 */
 
-enum power_state power_poll(void)
+enum power_state power_poll(bool waiting_for_bike)
 {
+	/* No button to turn the device on again: no auto power off either. */
+	ARG_UNUSED(waiting_for_bike);
 	return POWER_IDLE;
 }
 

@@ -82,7 +82,7 @@ int main(void)
 			log_heartbeat();
 		}
 
-		enum power_state ps = power_poll();
+		enum power_state ps = power_poll(relay_state_get() == RELAY_ADVERTISING);
 
 		button_poll();
 		ui_update(relay_state_get(), ps);

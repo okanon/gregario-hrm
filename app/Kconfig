@@ -51,6 +51,15 @@ config APP_NO_SIGNAL_WARN_REPEAT_S
 	  The sound plays once more this long after the first one, then not
 	  again until heart rate is back.
 
+config APP_AUTO_OFF_MIN
+	int "Auto power off on battery (min)"
+	default 10
+	range 1 120
+	help
+	  On battery, power off after waiting this long for a bike computer
+	  (relay state ADVERTISING) with no connection (FR-503). Boards with a
+	  user button only, which is also how the device is turned on again.
+
 config APP_LOG_SOURCE_WIDTH
 	int "Width of the module name in log lines"
 	default 10
