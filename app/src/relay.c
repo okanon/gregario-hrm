@@ -77,6 +77,9 @@ static K_SEM_DEFINE(shutdown_sem, 0, 1);
 static bool session_active;
 static uint32_t last_sent;
 static uint8_t lost_warnings;
+/* Play "heart rate back" with the next notification: set by a "heart rate
+ * lost" sound or a manual rescan during the session. */
+static bool back_pending;
 
 static void evt_work_handler(struct k_work *work);
 static void init_work_handler(struct k_work *work);
@@ -126,6 +129,7 @@ static void session_end(void)
 	}
 	session_active = false;
 	lost_warnings = 0;
+	back_pending = false;
 }
 
 /* A notification went downstream: start the session or say that heart
@@ -136,10 +140,12 @@ void relay_session_sent(void)
 	if (!session_active) {
 		session_active = true;
 		lost_warnings = 0;
+		back_pending = false;
 		LOG_INF("relay session started");
 		ui_sound(UI_SOUND_RELAY_STARTED);
-	} else if (lost_warnings > 0) {
+	} else if (back_pending) {
 		lost_warnings = 0;
+		back_pending = false;
 		LOG_INF("heart rate back");
 		ui_sound(UI_SOUND_HR_BACK);
 	}
@@ -157,6 +163,7 @@ static void session_check(void)
 	    (lost_warnings == 1 &&
 	     gap >= (CONFIG_APP_NO_SIGNAL_WARN_S + CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S) * 1000U)) {
 		lost_warnings++;
+		back_pending = true;
 		LOG_INF("heart rate lost for %u s", gap / 1000);
 		ui_sound(UI_SOUND_HR_LOST);
 	}
@@ -404,7 +411,19 @@ static void on_conn_recycled(void)
 /* Manual rescan (docs/design.md 2.2, the "Manual rescan" rows). */
 static void on_rescan(void)
 {
-	session_end();
+	/*
+	 * The session continues (design 2.4): the rider asked because heart
+	 * rate is missing, and a phone app that keeps its link without sending
+	 * (AirHRM) connects again at once. The gap restarts now, so "heart rate
+	 * lost" comes again after 30 s and 1 min more if nothing arrives, and
+	 * "heart rate back" when it does. Leaving for ADVERTISING still ends
+	 * the session (relay_set_state()).
+	 */
+	if (session_active) {
+		last_sent = k_uptime_get_32();
+		lost_warnings = 0;
+		back_pending = true;
+	}
 
 	switch (relay_state_get()) {
 	case RELAY_ADVERTISING:
