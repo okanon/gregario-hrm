@@ -55,6 +55,7 @@ enum led_channel {
 #define COLOUR_GREEN  BIT(LED_GREEN)
 #define COLOUR_BLUE   BIT(LED_BLUE)
 #define COLOUR_YELLOW (BIT(LED_RED) | BIT(LED_GREEN))
+#define COLOUR_CYAN   (BIT(LED_GREEN) | BIT(LED_BLUE))
 
 static const struct gpio_dt_spec leds[LED_COUNT] = {
 	[LED_RED] = GPIO_DT_SPEC_GET(DT_ALIAS(led_red), gpios),
@@ -85,6 +86,11 @@ static const struct pattern pat_advertising = { "blue slow", COLOUR_BLUE, PATTER
 						SLOW_BLINK_MS };
 static const struct pattern pat_searching = { "blue fast", COLOUR_BLUE, PATTERN_BLINK,
 					      FAST_BLINK_MS };
+/* RELAYING on a new upstream link before its first notification: the
+ * phone is connected but sends nothing yet (AirHRM keeps its link while not
+ * sending). */
+static const struct pattern pat_waiting_data = { "cyan fast", COLOUR_CYAN, PATTERN_BLINK,
+						 FAST_BLINK_MS };
 static const struct pattern pat_relaying = { "green per notification", COLOUR_GREEN,
 					     PATTERN_PER_NOTIFICATION, 0 };
 static const struct pattern pat_no_signal = { "yellow fast", COLOUR_YELLOW, PATTERN_BLINK,
@@ -102,6 +108,11 @@ static int64_t last_flash;
 static int64_t last_low_flash;
 static uint32_t last_sent;
 static bool was_low;
+/* Previous relay state, and whether a notification has been sent since a
+ * new upstream link entered RELAYING. */
+static enum relay_state last_rs = RELAY_ADVERTISING;
+static uint32_t relaying_base;
+static bool data_seen;
 
 /* Light the channels in mask; COLOUR_OFF turns the LED off. Also called
  * from the flash timer (interrupt context): gpio_pin_set_dt() on the nRF
@@ -160,7 +171,7 @@ static const struct pattern *pattern_for(enum relay_state rs, enum power_state p
 	case RELAY_CONNECTING:
 		return &pat_searching;
 	case RELAY_RELAYING:
-		return &pat_relaying;
+		return data_seen ? &pat_relaying : &pat_waiting_data;
 	case RELAY_NO_SIGNAL:
 		return &pat_no_signal;
 	case RELAY_HOLDING:
@@ -332,10 +343,32 @@ static void state_update(const struct pattern *p, int64_t now)
 	}
 }
 
+/*
+ * Track whether data has flowed in RELAYING. Only a new upstream link
+ * (from SCANNING or CONNECTING) waits for its first notification; back
+ * from NO_SIGNAL (data arrived) or HOLDING (same link) counts as flowing.
+ */
+static void data_update(enum relay_state rs)
+{
+	uint32_t sent = relay_sent_count();
+
+	if (rs == RELAY_RELAYING && last_rs != RELAY_RELAYING) {
+		data_seen = (last_rs == RELAY_NO_SIGNAL || last_rs == RELAY_HOLDING);
+		relaying_base = sent;
+	}
+	if (rs == RELAY_RELAYING && sent != relaying_base) {
+		data_seen = true;
+	}
+	last_rs = rs;
+}
+
 void ui_update(enum relay_state rs, enum power_state ps)
 {
-	const struct pattern *p = pattern_for(rs, ps);
 	int64_t now = k_uptime_get();
+
+	data_update(rs);
+
+	const struct pattern *p = pattern_for(rs, ps);
 
 	state_update(p, now);
 	/* After the state pattern, so that a state flash in this same call
