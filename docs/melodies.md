@@ -1,6 +1,6 @@
 # Power on and power off melodies
 
-The power on and power off melodies can be replaced at build time without changing the firmware code. Event sounds (relay started, heart rate lost, and so on) are fixed in `app/src/ui.c` ([design, 6.3](design.md#63-buzzer-boards-with-a-buzzer)).
+The power on, power off and low battery melodies can be replaced at build time without changing the firmware code. Event sounds (relay started, heart rate lost, and so on) are fixed in `app/src/ui.c` ([design, 6.3](design.md#63-buzzer-boards-with-a-buzzer)).
 
 ## Melody file
 
@@ -21,6 +21,14 @@ static const struct buzzer_tone melody_power_off[] = {
 ```
 
 - The default is `app/src/melodies/default.h`. Copy it to start a new one.
+- Optionally, `melody_low_battery[]` replaces the power off melody when the battery is empty (cut-off, [design, 7.3](design.md#73-low-battery-boards-with-battery-measurement)). Define `MELODY_HAS_LOW_BATTERY` with it; without it the cut-off plays the low battery warning sound (three low tones).
+
+  ```c
+  #define MELODY_HAS_LOW_BATTERY
+  static const struct buzzer_tone melody_low_battery[] = {
+  	{ NOTE_C5, 200 }, { REST, 100 }, { NOTE_G4, 400 },
+  };
+  ```
 - `app/src/melodies/notes.h` defines the note names `NOTE_C4` to `NOTE_C8` (equal temperament, A4 = 440 Hz). `S` means sharp: `NOTE_CS5` is C#5. It is found from any directory.
 - For notes on a fixed grid, `notes.h` also gives lengths from a tempo:
 
@@ -83,11 +91,11 @@ Change `app/src/melodies/default.h` itself and commit it. Do not point `app/prj.
 
 `app/src/buzzer.c` applies these whatever the file contains:
 
-| Limit      | Value                                           | Reason                                                                                                                           |
-|------------|-------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
-| Duty cycle | 50 %                                            | Buzzer rating                                                                                                                    |
-| One tone   | 1 s at most                                     | Buzzer rating; a guard timer stops the buzzer                                                                                    |
-| One melody | Power on 2 s, power off 2.5 s at most, then cut | The melodies block the main thread. Power on plays before the first feed of the 4 s watchdog; power off plays right after a feed |
-| Frequency  | 100 Hz–10 kHz, else rest                        | Guard against typos                                                                                                              |
+| Limit      | Value                                                           | Reason                                                                                                                           |
+|------------|-----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| Duty cycle | 50 %                                                            | Buzzer rating                                                                                                                    |
+| One tone   | 1 s at most                                                     | Buzzer rating; a guard timer stops the buzzer                                                                                    |
+| One melody | Power on 2 s, power off and low battery 2.5 s at most, then cut | The melodies block the main thread. Power on plays before the first feed of the 4 s watchdog; power off plays right after a feed |
+| Frequency  | 100 Hz–10 kHz, else rest                                        | Guard against typos                                                                                                              |
 
 On the MeshTracker X1, tones from about 392 Hz to 4.2 kHz are clearly audible ([board checks](boards/meshtracker_x1.md#hardware-checks)). Boards without a buzzer ignore the melody file.
