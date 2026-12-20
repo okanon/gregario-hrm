@@ -222,7 +222,7 @@ flowchart TB
 | `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists  |
 | `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists  |
 | `log_format.c`   | Log lines with aligned module names                                                              | Exists  |
-| `relay.c/h`      | Relay state machine, connection management, forwarding queue                                     | Exists  |
+| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists  |
 | `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists  |
 | `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists  |
 | `button.c/h`     | Click counting (double and triple click)                                                         | Exists  |

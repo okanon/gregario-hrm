@@ -26,7 +26,10 @@ app/
     ├── power.c/h           Power button, System OFF, parts off       (exists)
     ├── buzzer.c/h          Tones, background player                  (exists)
     ├── melodies/           Power on and off melodies, note names     (exists)
-    ├── relay.c/h           State machine, forwarding queue, relay_wq (exists)
+    ├── relay.c/h           State machine, events, relay_wq           (exists)
+    ├── relay_fwd.c         Forwarding queue, sending, Control Point  (exists)
+    ├── relay_up.c          Upstream steps, up_conn_gone()            (exists)
+    ├── relay_internal.h    Shared by the relay files only            (exists)
     ├── upstream.c/h        Scan, connect, discovery, subscription    (exists)
     ├── downstream.c/h      Advertising, HRS service, notify          (exists)
     ├── log_format.c        Log lines with aligned module names       (exists)
@@ -174,7 +177,7 @@ Each held connection has exactly one reference.
 
 ### 5.3 Losing the upstream connection
 
-All three ways of learning that upstream is gone end in one function on `relay_wq`, `up_conn_gone()`, which releases the reference, flushes the forwarding queue and the send slot, stops timers, clears the Control Point flag, and changes state.
+All three ways of learning that upstream is gone end in one function on `relay_wq`, `up_conn_gone()` (`relay_up.c`), which releases the reference, flushes the forwarding queue and the send slot, stops timers, clears the Control Point flag, and changes state (through `relay_up_released()` in `relay.c`).
 
 ```mermaid
 flowchart TD
@@ -227,7 +230,7 @@ flowchart TD
     - If the oldest has no completion after 1 s (the guard), one more may go, never a third. The guard does not count the stuck one as free: its buffer stays held until its completion or the disconnect.
     - The count goes down on the completion callback and when `bt_gatt_notify_cb()` returns an error, never below 0. It is reset to 0 when downstream is lost: the stack frees those buffers and reports no completion. A generation number, passed as the callback's `user_data` and changed on each reset, makes a late completion from an old connection leave the count alone.
     - Only `relay_wq` increments the count and waits; items wait in `fwd_q` (drop-oldest). The notification callback in the RX thread never waits.
-    - `CONFIG_BT_ATT_TX_COUNT=5` keeps at least 3 buffers free next to 2 notifications in flight (a `BUILD_ASSERT` in `relay.c`).
+    - `CONFIG_BT_ATT_TX_COUNT=5` keeps at least 3 buffers free next to 2 notifications in flight (a `BUILD_ASSERT` in `relay_fwd.c`).
     - Notifications come at most about once a second, so this never limits normal forwarding. The `-ENOMEM` retry stays for other failures of the same kind.
 - **Send slot**: one item moved out of the queue before sending. `k_msgq` has no way to push back to the head, and leaving the head in place with `k_msgq_peek()` would race with the overflow handling above.
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
