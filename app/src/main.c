@@ -21,6 +21,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
+#include "battery.h"
 #include "button.h"
 #include "buzzer.h"
 #include "diag.h"
@@ -43,9 +44,15 @@ static void log_heartbeat(void)
 {
 	const char *name;
 	const char *addr;
+	uint32_t batt_age_s;
+	int batt_only_mv = battery_mv_on_battery(&batt_age_s);
 
 	LOG_INF("heartbeat uptime=%llds wdt=%s relay=%s", k_uptime_get() / 1000,
 	        safety_wdt_status(), relay_state_name(relay_state_get()));
+	/* batt: last reading (higher while charging on USB); on-battery: the
+	 * last reading without USB power and its age. -1: none yet. */
+	LOG_INF("battery batt=%dmV usb=%d on-battery=%dmV (%us ago)", battery_mv(),
+	        safety_usb_powered(), batt_only_mv, batt_only_mv < 0 ? 0U : batt_age_s);
 
 	if (downstream_identity(&name, &addr)) {
 		LOG_INF("identity %s on %s, name \"%s\", address %s", APP_VERSION_STRING,
@@ -64,6 +71,7 @@ int main(void)
 	ui_init();
 	button_init();
 	diag_init();
+	battery_init();
 	buzzer_power_on();
 
 	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
