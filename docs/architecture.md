@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay is implemented (version 0.1.0): safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`) and the relay (`relay.c`, `upstream.c`, `downstream.c`). The user interface and battery handling are not. Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`; version 0.1.0), the user interface (`button.c`, `ui.c`) and diagnostics (`diag.c`). Not yet: auto power off and battery handling. Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -190,15 +190,15 @@ flowchart TB
         safety["safety.c<br/>WDT, DFU, reset cause"]
         power["power.c<br/>power button, System OFF,<br/>unused parts off"]
         buzzer["buzzer.c<br/>tones"]
-        relay["relay, upstream, downstream,<br/>button, ui, diag, battery<br/>(planned)"]
+        relay["relay, upstream, downstream,<br/>button, ui, diag,<br/>battery (planned)"]
     end
     subgraph ncs["nRF Connect SDK v3.4.3 / Zephyr 4.4.2"]
         direction LR
         kernel["Kernel"]
         drivers["GPIO, PWM, WDT, ADC (planned)"]
         usbstack["USB device stack<br/>(CDC ACM)"]
-        bt["Bluetooth Host, GATT,<br/>bt_gatt_dm (planned)"]
-        sdc["SoftDevice Controller<br/>(planned)"]
+        bt["Bluetooth Host, GATT,<br/>bt_gatt_dm"]
+        sdc["SoftDevice Controller"]
     end
     subgraph board["Board support"]
         direction LR
@@ -227,7 +227,7 @@ flowchart TB
 | `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists  |
 | `button.c/h`     | Click counting (double and triple click)                                                         | Exists  |
 | `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists  |
-| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Planned |
+| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists  |
 | `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Planned |
 
 The behavior of each module is in the [design](design.md).
@@ -239,7 +239,7 @@ flowchart LR
     subgraph btrx["Bluetooth RX thread<br/>(callbacks)"]
         cb["connected / disconnected /<br/>notification / write"]
     end
-    subgraph relaywq["relay_wq<br/>(dedicated work queue, planned)"]
+    subgraph relaywq["relay_wq<br/>(dedicated work queue)"]
         sm["State machine,<br/>timers, sending"]
     end
     subgraph mainthr["Main thread"]
@@ -254,7 +254,7 @@ flowchart LR
 
 - **Main thread**: runs the safety net every 100 ms. It never waits for BLE work, so DFU entry and the watchdog feed keep working (NFR-103).
 - **Bluetooth callbacks**: only hand events over. They do not send or wait.
-- **`relay_wq`** *(planned)*: one dedicated thread runs the whole relay state machine, so relay state needs no locks. It has a lower priority than the main thread.
+- **`relay_wq`**: one dedicated thread runs the whole relay state machine, so relay state needs no locks. It has a lower priority than the main thread.
 - The watchdog is fed only from `safety_poll()` (NFR-101). Whether the feed also checks that `relay_wq` is alive is an open design question.
 
 ## 6. Safety and recovery paths

@@ -114,7 +114,7 @@ Main use cases:
 | FR-203 | The device **must** accept one downstream connection at a time. It stops advertising while one is connected and resumes when it disconnects.                                                                                                                   |
 | FR-204 | If a connected downstream device does not subscribe to heart rate within a set time (downstream subscription timeout), the device **must** disconnect it and advertise again, so a stray scanner app cannot block the bike computer.                           |
 | FR-205 | The device **must** expose the Heart Rate Control Point (`0x2A39`) and forward "Reset Energy Expended" to upstream when upstream supports it. Writes that are invalid or cannot be forwarded are rejected with the standard error codes (design, section 3.4). |
-| FR-206 | The device name **should** let the rider tell several units apart in the bike computer's sensor list. *(Open: format of the name.)*                                                                                                                            |
+| FR-206 | The device name **should** let the rider tell several units apart in the bike computer's sensor list: `Gregar.io HRM` and the last four hex digits of the address.                                                                                             |
 
 ### 4.3 Upstream (phone side)
 
@@ -251,7 +251,6 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 | ID    | Issue                                                                                                                                                                            |
 |-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| OI-01 | Device name format (FR-206), for example `Gregar.io HRM XXXX` with part of the address.                                                                                          |
 | OI-02 | Battery life target (NFR-401).                                                                                                                                                   |
 | OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.                                                                                                    |
 | OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.                                                                                           |

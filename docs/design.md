@@ -10,7 +10,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-18. The relay, the UI beyond power on/off tones, and battery handling are not implemented yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-20. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented; auto power off, Bluetooth shutdown at power off and battery handling are not yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 
@@ -170,13 +170,13 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 
 ### 3.1 Advertising
 
-| Item     | Value                                                                                                                        |
-|----------|------------------------------------------------------------------------------------------------------------------------------|
-| Type     | Connectable, undirected                                                                                                      |
-| Data     | Flags, 16-bit UUID list with HRS (`0x180D`), Appearance (Generic Heart Rate Sensor), device name                             |
-| Name     | `Gregar.io HRM` *(open: add part of the address, e.g. `Gregar.io HRM XXXX`, OI-01)*. In the scan response if it does not fit |
-| Interval | 100 ms for the first 30 s after start or after downstream is lost, then 1 s *(initial)*                                      |
-| When     | In `ADVERTISING` and `HOLDING`. Stopped while a downstream is connected                                                      |
+| Item     | Value                                                                                                                       |
+|----------|-----------------------------------------------------------------------------------------------------------------------------|
+| Type     | Connectable, undirected                                                                                                     |
+| Data     | Flags, 16-bit UUID list with HRS (`0x180D`), Appearance (Generic Heart Rate Sensor), device name                            |
+| Name     | `Gregar.io HRM` and the last four hex digits of the address, e.g. `Gregar.io HRM A1B2` (FR-206). Fills the 31 bytes exactly |
+| Interval | 100 ms for the first 30 s after start or after downstream is lost, then 1 s *(initial)*                                     |
+| When     | In `ADVERTISING` and `HOLDING`. Stopped while a downstream is connected                                                     |
 
 ### 3.2 Identity
 
@@ -381,19 +381,33 @@ sequenceDiagram
 
 Logs go to the USB serial console. Output never waits for USB; when nothing is connected, output is dropped (FR-605).
 
-| Counter                    | Meaning                                                                                                                               |
-|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| Received                   | 0x2A37 notifications from upstream                                                                                                    |
-| Sent                       | Notifications sent downstream                                                                                                         |
-| Dropped: queue full        | Oldest waiting notification dropped                                                                                                   |
-| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                               |
-| Dropped: no downstream     | Downstream not connected or not subscribed                                                                                            |
-| Send errors                | By error value *(planned with `diag`, stage 4; counted in total today)*                                                               |
-| Disconnections             | For upstream and downstream, with the last reason *(planned with `diag`, stage 4; each disconnection and its reason is logged today)* |
-| Control Point write errors | Failed writes to upstream 0x2A39                                                                                                      |
-| Event queue full           | Bluetooth events that could not be handed to the relay                                                                                |
+| Counter                    | Meaning                                                                                                                     |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| Received                   | 0x2A37 notifications from upstream                                                                                          |
+| Sent                       | Notifications sent downstream                                                                                               |
+| Dropped: queue full        | Oldest waiting notification dropped                                                                                         |
+| Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                     |
+| Dropped: no downstream     | Downstream not connected or not subscribed                                                                                  |
+| Send errors                | Total, and by error value (the first 4 values; later ones as "other")                                                       |
+| Disconnections             | For upstream and downstream, with the last HCI reason; upstream includes disconnections the relay asked for (reason `0x16`) |
+| Control Point write errors | Failed writes to upstream 0x2A39                                                                                            |
+| Event queue full           | Bluetooth events that could not be handed to the relay                                                                      |
 
 - Counters are printed every 60 s, together with a heartbeat line (uptime, watchdog status, relay state), and are lost at power off. *(Open: keep them across software resets.)*
+- Example of the counter lines:
+
+  ```
+  stats rx 812 sent 812 drop full 0 long 0 no-down 0 cp-err 0 evt-full 0
+  links up-disc 2 (last 0x13) down-disc 1 (last 0x08) send-err 3 (-5 x2, -128 x1)
+  ```
+
+- Until a host opens the console, output collects in a 4 KiB buffer and later output is dropped once it is full, so the lines at start are kept. Every heartbeat also repeats the version, device name and address:
+
+  ```
+  heartbeat uptime=60s wdt=armed(4000ms,err=0) relay=RELAYING
+  identity 0.1.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
+  ```
+
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).
 - The ATT MTU of each connection is logged.
 
@@ -434,4 +448,4 @@ The configuration symbols are listed in the [detailed design](detailed-design.md
 | D-05 | Whether mute also silences the power off tone (6.3)                                                |
 | D-06 | Low battery warning threshold (7.3)                                                                |
 
-Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-01 (3.1), OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
+Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
