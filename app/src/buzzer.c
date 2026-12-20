@@ -33,10 +33,18 @@ LOG_MODULE_REGISTER(buzzer, CONFIG_APP_LOG_LEVEL);
 /* Time for the rail to come up (board definition: startup-delay-us). */
 #define RAIL_STARTUP_US DT_PROP_OR(DT_NODELABEL(sensor_power), startup_delay_us, 5000)
 
-/* Longest power on or power off melody. They block the main thread, which
- * feeds the 4 s watchdog (the power on melody plays before the first feed),
- * so a melody file must not be able to make them longer. */
-#define MELODY_MAX_MS 2000
+/*
+ * Longest power on and power off melodies. Both block the main thread,
+ * which feeds the 4 s watchdog, so a melody file must not be able to make
+ * them longer.
+ * - Power on plays before the first feed, after the boot and before
+ *   relay_init() (Bluetooth and settings): that time is not measured, so
+ *   it keeps the tighter limit.
+ * - Power off plays right after a feed (power.c) and is followed only by
+ *   a few ms of shutdown before System OFF: 2.5 s leaves about 1.4 s.
+ */
+#define MELODY_ON_MAX_MS  2000
+#define MELODY_OFF_MAX_MS 2500
 
 /* Frequencies outside this range play as silence (typo guard). */
 #define TONE_MIN_HZ 100
@@ -97,7 +105,7 @@ static bool buzzer_ready(void)
 	return ready;
 }
 
-static void play(const struct buzzer_tone *tones, size_t count)
+static void play(const struct buzzer_tone *tones, size_t count, uint32_t max_ms)
 {
 	if (!buzzer_ready()) {
 		return;
@@ -108,12 +116,12 @@ static void play(const struct buzzer_tone *tones, size_t count)
 
 	uint32_t total = 0;
 
-	for (size_t i = 0; i < count && total < MELODY_MAX_MS; i++) {
+	for (size_t i = 0; i < count && total < max_ms; i++) {
 		/* Not inside MIN(): the macro evaluates its arguments twice.
 		 * The last tone is cut so that the melody ends at the limit. */
 		uint32_t ms = tone_start(&tones[i]);
 
-		ms = MIN(ms, MELODY_MAX_MS - total);
+		ms = MIN(ms, max_ms - total);
 
 		k_msleep(ms);
 		total += ms;
@@ -257,13 +265,13 @@ void buzzer_power_on(void)
 	if (reas & NO_TONE_RESETREAS) {
 		return;
 	}
-	play(melody_power_on, ARRAY_SIZE(melody_power_on));
+	play(melody_power_on, ARRAY_SIZE(melody_power_on), MELODY_ON_MAX_MS);
 }
 
 void buzzer_power_off(void)
 {
 	player_shut_down();
-	play(melody_power_off, ARRAY_SIZE(melody_power_off));
+	play(melody_power_off, ARRAY_SIZE(melody_power_off), MELODY_OFF_MAX_MS);
 }
 
 #else /* no buzzer */

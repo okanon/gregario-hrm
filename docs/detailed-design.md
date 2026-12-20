@@ -110,7 +110,7 @@ Priority values are the defaults in the current `.config` (2026-12-17).
 
 - `relay_wq` is lower than the main thread so that long GATT work cannot delay the watchdog feed or DFU detection. It is preemptive so that it never holds the CPU until it yields.
 - `relay_wq` is a dedicated queue (`k_work_queue_start()`), not the system work queue, which NCS and USB already use. Its stack is 2048 bytes (`CONFIG_APP_RELAY_WQ_STACK_SIZE`), not yet measured with `CONFIG_THREAD_ANALYZER` (D-11). The system work queue stack is measured again after Bluetooth is enabled.
-- The main thread never waits on Bluetooth. The one exception is `relay_shutdown()` during power off, bounded to 500 ms; the watchdog is fed after it, before the power off melody (at most 2 s).
+- The main thread never waits on Bluetooth. The one exception is `relay_shutdown()` during power off, bounded to 500 ms; the watchdog is fed after it, before the power off melody (at most 2.5 s).
 - Every power off (button, auto, low battery) runs on the main thread, so `relay_shutdown()` never waits on its own thread (11.4).
 
 ## 4. Event flow
@@ -374,7 +374,7 @@ Proposal: a 1 s delayable work on `relay_wq` stores `k_uptime_get()` in an atomi
 - Every tone, blocking or not, starts through `tone_start()`: duty 50 %, length cut to 1 s, guard restarted. Frequencies outside 100 Hz–10 kHz play as silence.
 - Event sounds (`buzzer_request()`) play in the background: a work item on the system work queue takes the request, a delayable work item steps through the tones. Both run on the same queue, so the player state has one user; only the pending request is shared (spinlock). A request with a higher priority than the sound playing replaces it, a lower one is dropped. `ui` gives the priority (heart rate lost > relay started > heart rate back > mute turned off > click; low battery comes with stage 6) and applies mute.
 - `buzzer_power_off()` first stops the player for good (`k_work_cancel_sync()`, `k_work_cancel_delayable_sync()`, pulse width 0, rail off), so the PWM and `sensor_power` have one owner at a time. The blocking low battery sound at cut-off *(planned)* does the same.
-- The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/melodies/default.h`; see [melodies](melodies.md)). They block the main thread, and the power on melody plays before the first watchdog feed, so each is cut at 2 s whatever the file contains.
+- The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/melodies/default.h`; see [melodies](melodies.md)). They block the main thread, and the power on melody plays before the first watchdog feed, so they are cut at 2 s (power on) and 2.5 s (power off, played right after a feed) whatever the file contains.
 - `K_MSEC()` and `MIN()` evaluate their argument more than once: never pass them a call with side effects such as `tone_start()`.
 
 ### 11.4 Power off
