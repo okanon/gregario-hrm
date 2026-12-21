@@ -121,9 +121,11 @@ static void log_handler(struct k_work *work)
 
 	ARG_UNUSED(work);
 
-	LOG_INF("stats rx %u sent %u drop full %u long %u no-down %u cp-err %u evt-full %u",
+	LOG_INF("stats rx %u sent %u drop full %u long %u no-down %u no-contact %u cp-err %u "
+		"evt-full %u",
 		diag_get(DIAG_RX), diag_get(DIAG_SENT), diag_get(DIAG_DROP_FULL),
-		diag_get(DIAG_DROP_LONG), diag_get(DIAG_DROP_NO_DOWN), diag_get(DIAG_CP_ERR),
+		diag_get(DIAG_DROP_LONG), diag_get(DIAG_DROP_NO_DOWN),
+		diag_get(DIAG_DROP_NO_CONTACT), diag_get(DIAG_CP_ERR),
 		diag_get(DIAG_EVT_FULL));
 
 	format_link(up, sizeof(up), DIAG_LINK_UP);

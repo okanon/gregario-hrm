@@ -104,9 +104,12 @@ static const char *const state_names[] = {
 	[RELAY_HOLDING] = "HOLDING",
 };
 
+/* Heart rate notifications sent downstream (relay_session_sent()). */
+static atomic_t hr_sent;
+
 uint32_t relay_sent_count(void)
 {
-	return diag_get(DIAG_SENT);
+	return (uint32_t)atomic_get(&hr_sent);
 }
 
 const char *relay_state_name(enum relay_state s)
@@ -136,6 +139,7 @@ static void session_end(void)
  * rate is back. */
 void relay_session_sent(void)
 {
+	atomic_inc(&hr_sent);
 	last_sent = k_uptime_get_32();
 	if (!session_active) {
 		session_active = true;

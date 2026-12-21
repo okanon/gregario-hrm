@@ -112,8 +112,9 @@ int relay_init(void);
 enum relay_state relay_state_get(void);
 
 /**
- * Number of notifications sent downstream since start (wraps). The UI
- * flashes the LED when it changes. Safe from any thread.
+ * Number of heart rate notifications sent downstream since start (wraps);
+ * no-contact notifications (FR-107) do not count. The UI flashes the LED
+ * when it changes. Safe from any thread.
  */
 uint32_t relay_sent_count(void);
 
