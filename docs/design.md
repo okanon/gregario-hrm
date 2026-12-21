@@ -448,7 +448,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Advertising interval (fast / slow)      | 100 ms / 1 s            | 3.1     |
 | Scan interval and window                | 100 ms / 50 ms          | 4.3     |
 | Fast advertising period                 | 30 s                    | 3.1     |
-| Click decision time                     | 300–400 ms              | 6.1     |
+| Click decision time                     | 350 ms                  | 6.1     |
 | Heart rate lost warning: first / repeat | 30 s / 1 min            | 6.3     |
 | Low battery warning threshold           | 3.6 V *(initial, D-06)* | 7.3     |
 | Low battery cut-off                     | 3.5 V (fixed by FR-504) | 7.3     |

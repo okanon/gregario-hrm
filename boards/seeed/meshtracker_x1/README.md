@@ -4,8 +4,8 @@ Zephyr board definition for the [Seeed SenseCAP MeshTracker X1](https://www.seee
 
 The X1 is a card-sized tracker built around the nRF52840. It has no reset button, its battery cannot be removed, and the enclosure is sealed.
 
-> [!WARNING]
-> Not verified on hardware yet. Pin assignments have been checked against the Meshtastic and MeshCore X1 variants only.
+> [!NOTE]
+> Checked on hardware with the Gregar.io HRM firmware; the results are in [docs/boards/meshtracker_x1.md](../../../docs/boards/meshtracker_x1.md#hardware-checks). Seeed does not publish the schematic: pin assignments come from ZephCore, Meshtastic and MeshCore and are cross-checked between them.
 
 ## Hardware described
 
