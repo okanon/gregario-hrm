@@ -491,7 +491,7 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 | Resource            | Budget                                                                           | Now                                |
 |---------------------|----------------------------------------------------------------------------------|------------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 242,472 B, 30.1 % (X1, 2026-12-21) |
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 242,564 B, 30.1 % (X1, 2026-12-21) |
 | `relay_wq` stack    | Measured, start 2048 bytes                                                       | 2048, not measured (D-11)          |
 | Connection slots    | 2                                                                                | 2                                  |
 | Forwarding queue    | 8 × 21 bytes                                                                     | 8 × 21 bytes                       |
@@ -529,4 +529,4 @@ At every stage:
 | D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                       |
 | D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                      |
 
-Open issues D-01 to D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
+Open issues D-01, D-04, D-05 and D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).

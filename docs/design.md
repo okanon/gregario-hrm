@@ -350,7 +350,7 @@ On a ride the device is in a pocket or a bag, so the buzzer is the main way to l
 - When a sound is requested while another plays, the higher priority wins: low battery > heart rate lost > relay started > heart rate back > mute turned off > rescan beep. A lower priority request during a higher one is dropped.
 - Power on and power off tones, including the low battery power off, are not part of this queue. A power off tone first stops any other sound in progress.
 - Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. The power on and power off tones, including the low battery power off, are not muted *(initial, D-05)*.
-- *(Open)* The buzzer may be much louder near its resonance. A test mode that steps through 2.0–4.5 kHz will find the best frequency for warnings.
+- Tones from about 400 Hz to 4 kHz are clearly audible on the MeshTracker X1 (2026-12-18), so the frequencies were not tuned to a resonance.
 
 ### 6.4 Vibration
 
@@ -463,7 +463,6 @@ The configuration symbols are listed in the [detailed design](detailed-design.md
 | ID   | Issue                                                                                                                  |
 |------|------------------------------------------------------------------------------------------------------------------------|
 | D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3)                     |
-| D-03 | Buzzer frequency for warnings (6.3)                                                                                    |
 | D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                                             |
 | D-05 | Whether mute also silences the power off tone (6.3)                                                                    |
 | D-06 | Low battery warning threshold (7.3): 3.6 V initial; check the time from warning to cut-off by running the battery down |
