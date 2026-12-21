@@ -519,13 +519,14 @@ At every stage:
 
 ## 15. Open issues
 
-| ID   | Issue                                                                                                          |
-|------|----------------------------------------------------------------------------------------------------------------|
-| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                        |
-| D-08 | Transmit power: `CONFIG_BT_CTLR_TX_PWR_*` is expected to be enough (12.1); confirm on hardware in stage 1 or 2 |
-| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts    |
-| D-10 | Battery measurement details: sample count, interval, invalid limits (11.5)                                     |
-| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                           |
-| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                          |
+| ID   | Issue                                                                                                                                                                                         |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                                                                                                       |
+| D-08 | Transmit power: 0 dBm (`CONFIG_BT_CTLR_TX_PWR_*`, 12.1) worked on the desk in stages 1–6; confirm on real rides in stage 7                                                                    |
+| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts                                                                                   |
+| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                                                                                          |
+| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                                                                                         |
+| D-13 | A phone found about 50 ms after the bike computer connects can fail with "failed to establish" twice and is then skipped for 60 s (8.2); a double click recovers (MeshTracker X1, 2026-12-20) |
+| D-14 | A link lost during discovery is recorded in the diagnostics with reason `0x00` instead of the real reason, because the close finds the link already gone (`-ENOTCONN`) (log only)             |
 
 Open issues D-01 to D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).

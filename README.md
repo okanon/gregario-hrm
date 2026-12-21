@@ -18,10 +18,10 @@ Gregar.io HRM is firmware for a small BLE relay that carries your heart rate fro
 
 It exists because some bike computers, while connected to a phone (for example, to its companion app), cannot also connect to a heart rate sensor that the same phone broadcasts. Gregar.io HRM sits in between, connecting to the phone on one side and to the bike computer on the other.
 
-The data is forwarded unchanged. Gregar.io HRM is built on Zephyr RTOS (nRF Connect SDK) and targets the Seeed XIAO nRF52840 and the SenseCAP MeshTracker X1.
+The data is forwarded unchanged, except notifications that report no sensor contact, which are dropped. Gregar.io HRM is built on Zephyr RTOS (nRF Connect SDK) and targets the Seeed XIAO nRF52840 and the SenseCAP MeshTracker X1.
 
 > [!NOTE]
-> Work in progress. The relay, LED patterns, button clicks and sounds for relay events work (checked on the SenseCAP MeshTracker X1). Auto power off and battery handling (low battery warning and cut-off) work as well.
+> Work in progress. The relay, LED patterns, button clicks and sounds for relay events work (checked on the SenseCAP MeshTracker X1). Auto power off and battery handling (low battery warning and cut-off) work as well, and the device reports its battery level and firmware version through the standard Battery and Device Information services.
 
 ## Compatibility
 
