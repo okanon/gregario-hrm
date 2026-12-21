@@ -31,6 +31,7 @@
 #include "power.h"
 #include "relay.h"
 #include "safety.h"
+#include "storage.h"
 #include "ui.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
@@ -100,14 +101,20 @@ int main(void)
 	/* Start full, so the first heartbeat comes right after start. */
 	uint32_t hb_tick = TICKS_PER_HEARTBEAT;
 
+	/* Before Bluetooth, and before the power on tone: the first start
+	 * after another firmware erases storage_partition (up to about 0.7 s),
+	 * so feed the watchdog right after it. */
+	storage_init();
+	safety_poll();
+
 	ui_init();
 	button_init();
 	diag_init();
 	battery_init();
 	buzzer_power_on();
 
-	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x", APP_VERSION_STRING,
-	        CONFIG_BOARD_TARGET, safety_reset_reason());
+	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x, storage %s", APP_VERSION_STRING,
+	        CONFIG_BOARD_TARGET, safety_reset_reason(), storage_status());
 
 	if (relay_init() != 0) {
 		LOG_ERR("relay init failed");

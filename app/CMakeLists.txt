@@ -21,6 +21,7 @@ target_sources(app PRIVATE
 	src/button.c
 	src/diag.c
 	src/battery.c
+	src/storage.c
 )
 
 # Power on and power off melodies (CONFIG_APP_MELODY_FILE): relative to
