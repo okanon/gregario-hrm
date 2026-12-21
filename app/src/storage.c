@@ -240,3 +240,19 @@ const char *storage_status(void)
 {
 	return status;
 }
+
+int storage_load(const char *key, void *buf, size_t len)
+{
+	if (!ready) {
+		return -ENODEV;
+	}
+	return (int)settings_load_one(key, buf, len);
+}
+
+int storage_save(const char *key, const void *buf, size_t len)
+{
+	if (!ready) {
+		return -ENODEV;
+	}
+	return settings_save_one(key, buf, len);
+}
