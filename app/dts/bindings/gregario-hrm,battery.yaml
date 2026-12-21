@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Battery of a board that measures it (node label vbatt). battery.c uses
+  ocv-capacity-table-0 to turn the measured voltage into the percentage
+  reported by the Battery Service (docs/detailed-design.md 11.5). No driver
+  is bound to this node.
+
+  Example:
+
+    battery: battery {
+            compatible = "gregario-hrm,battery";
+            device-chemistry = "lithium-ion-polymer";
+            ocv-capacity-table-0 = <3100000 3500000 ... 4290000>;
+    };
+
+compatible: "gregario-hrm,battery"
+
+include:
+  - name: battery.yaml
+    property-allowlist:
+      - device-chemistry
+      - ocv-capacity-table-0
+
+properties:
+  ocv-capacity-table-0:
+    required: true

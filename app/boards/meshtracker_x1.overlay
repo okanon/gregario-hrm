@@ -78,6 +78,23 @@
 };
 
 /*
+ * Battery curve for the Battery Service percentage (battery.c): the 11-point
+ * base of ZephCore's MeshTracker X1 OCV curve
+ * (boards/nrf52840/meshtracker_x1/battery_curve.c, MIT), 0 % to 100 % in
+ * 10 % steps, in microvolts. ZephCore describes the cell as a high-voltage
+ * LiPo (4.37 V cut-off); 100 % is 4.29 V. Not yet checked against a
+ * discharge of this unit.
+ */
+/ {
+	battery: battery {
+		compatible = "gregario-hrm,battery";
+		device-chemistry = "lithium-ion-polymer";
+		ocv-capacity-table-0 = <3100000 3500000 3594000 3643000 3677000 3728000
+					3798000 3889000 4002000 4118000 4290000>;
+	};
+};
+
+/*
  * The board samples AIN0 for 10 us, which the nRF52840 SAADC allows for a
  * source resistance up to 100 kOhm. The divider's resistors are not known
  * (often hundreds of kOhm to keep the drain low), so sample for 40 us

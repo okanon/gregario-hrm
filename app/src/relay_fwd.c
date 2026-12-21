@@ -38,12 +38,14 @@ LOG_MODULE_DECLARE(relay, CONFIG_APP_LOG_LEVEL);
 
 /*
  * Notifications handed to the stack and not completed yet. Normally 1;
- * the guard allows a second one, never more, so with
- * CONFIG_BT_ATT_TX_COUNT=5 at least 3 ATT buffers stay free for upstream
- * requests and downstream responses (detailed design section 6).
+ * the guard allows a second one, never more. With the battery level
+ * notifications of the Battery Service (at most 1 per link, battery.c;
+ * the phone may subscribe too), at least 3 ATT buffers stay free for
+ * upstream requests and downstream responses (detailed design section 6).
  */
 #define TX_INFLIGHT_MAX 2
-BUILD_ASSERT(CONFIG_BT_ATT_TX_COUNT >= TX_INFLIGHT_MAX + 3,
+#define BAS_INFLIGHT_MAX (IS_ENABLED(CONFIG_APP_BAS) ? CONFIG_BT_MAX_CONN : 0)
+BUILD_ASSERT(CONFIG_BT_ATT_TX_COUNT >= TX_INFLIGHT_MAX + BAS_INFLIGHT_MAX + 3,
 	     "keep at least 3 ATT buffers free next to the notifications in flight");
 
 struct fwd_item {

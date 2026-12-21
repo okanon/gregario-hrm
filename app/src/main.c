@@ -43,7 +43,8 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 #define TICKS_PER_HEARTBEAT   (HEARTBEAT_INTERVAL_MS / SAFETY_POLL_INTERVAL_MS)
 
 /*
- * batt: last reading (higher while charging on USB); on-battery: the last
+ * batt: last reading and its percentage by the board's curve (higher while
+ * charging on USB); on-battery: the last
  * reading without USB power and its age; "none" until there is one. low:
  * the low battery warning is on. "n/a" on boards that do not measure the
  * battery. The buffers are copied by the deferred logger (strings outside
@@ -51,7 +52,7 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
  */
 static void log_battery(void)
 {
-	char batt[16];
+	char batt[24];
 	char on_batt[32];
 	uint32_t age_s;
 	int mv = battery_mv();
@@ -65,7 +66,7 @@ static void log_battery(void)
 	if (mv < 0) {
 		strcpy(batt, "none");
 	} else {
-		snprintk(batt, sizeof(batt), "%dmV", mv);
+		snprintk(batt, sizeof(batt), "%dmV(%d%%)", mv, battery_percent());
 	}
 	if (only_mv < 0) {
 		strcpy(on_batt, "none");
