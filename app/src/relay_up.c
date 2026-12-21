@@ -34,10 +34,16 @@ static struct bt_conn *up_conn;
 static bt_addr_le_t up_addr;
 /* A disconnect of up_conn was requested; ignore its other events. */
 static bool up_closing;
-/* The last upstream link failure (lost before subscribing). A peer is
- * skipped only when it fails twice in a row. */
+/* Upstream link failures (lost before subscribing) of the same peer in a
+ * row. Such a failure is often the radio, for example right after the
+ * bike computer connected (docs/detailed-design.md section 8.2; the cause is
+ * assumed, not confirmed), so scanning waits before trying again, longer
+ * each time, and the peer is skipped only after
+ * CONFIG_APP_UP_LINK_FAIL_SKIP_COUNT failures. */
 static bt_addr_le_t link_fail_addr;
-static bool link_fail_pending;
+static uint8_t link_fail_count;
+/* Wait before the next scan; 0 starts it at once. */
+static uint32_t scan_delay_ms;
 
 static void scan_retry_handler(struct k_work *work);
 static void connect_timeout_handler(struct k_work *work);
@@ -50,6 +56,12 @@ static void up_link_failed(const char *when, uint8_t err);
 void up_scan_begin(void)
 {
 	(void)k_work_cancel_delayable(&scan_retry_work);
+	if (scan_delay_ms > 0) {
+		/* scan_retry_handler() calls this again after the wait. */
+		k_work_reschedule_for_queue(&relay_wq, &scan_retry_work, K_MSEC(scan_delay_ms));
+		scan_delay_ms = 0;
+		return;
+	}
 	if (upstream_scan_start() != 0) {
 		k_work_reschedule_for_queue(&relay_wq, &scan_retry_work, K_MSEC(SCAN_RETRY_MS));
 	}
@@ -58,6 +70,7 @@ void up_scan_begin(void)
 void up_scan_end(void)
 {
 	(void)k_work_cancel_delayable(&scan_retry_work);
+	scan_delay_ms = 0;
 	(void)upstream_scan_stop();
 }
 
@@ -123,23 +136,33 @@ static bool up_link_alive(void)
 /*
  * The link failed before the subscription (not established, or lost
  * during discovery or subscription). Often a radio problem, not the
- * peer's fault: skip the peer only if it also failed the time before, so
- * a peer that never works is not retried in a tight loop.
+ * peer's fault: wait, then try again; skip the peer only after
+ * CONFIG_APP_UP_LINK_FAIL_SKIP_COUNT failures in a row, so a peer that
+ * never works is not retried forever.
  */
 static void up_link_failed(const char *when, uint8_t err)
 {
 	char addr[BT_ADDR_LE_STR_LEN];
 
-	bt_addr_le_to_str(&up_addr, addr, sizeof(addr));
-	if (link_fail_pending && bt_addr_le_eq(&link_fail_addr, &up_addr)) {
-		LOG_WRN("upstream %s link failed again %s (err 0x%02x), skipped for %d s", addr,
-		        when, err, CONFIG_APP_UP_SKIP_MS / 1000);
-		upstream_skip_add(&up_addr);
-		link_fail_pending = false;
+	if (link_fail_count > 0 && bt_addr_le_eq(&link_fail_addr, &up_addr)) {
+		link_fail_count++;
 	} else {
-		LOG_WRN("upstream %s link failed %s (err 0x%02x), retrying", addr, when, err);
 		bt_addr_le_copy(&link_fail_addr, &up_addr);
-		link_fail_pending = true;
+		link_fail_count = 1;
+	}
+
+	bt_addr_le_to_str(&up_addr, addr, sizeof(addr));
+	if (link_fail_count >= CONFIG_APP_UP_LINK_FAIL_SKIP_COUNT) {
+		LOG_WRN("upstream %s link failed %s (err 0x%02x, %u in a row), skipped for %d s",
+		        addr, when, err, link_fail_count, CONFIG_APP_UP_SKIP_MS / 1000);
+		upstream_skip_add(&up_addr);
+		link_fail_count = 0;
+		scan_delay_ms = 0;
+	} else {
+		/* 1x, 2x, 4x, 8x the base time; the count is at most 4 here. */
+		scan_delay_ms = (uint32_t)CONFIG_APP_UP_LINK_RETRY_MS << (link_fail_count - 1);
+		LOG_WRN("upstream %s link failed %s (err 0x%02x, %u in a row), retrying in %u ms",
+		        addr, when, err, link_fail_count, scan_delay_ms);
 	}
 }
 
@@ -300,7 +323,7 @@ void up_on_subscribed(struct bt_conn *conn, int err)
 		return;
 	}
 
-	link_fail_pending = false;
+	link_fail_count = 0;
 	(void)k_work_cancel_delayable(&connect_timeout_work);
 	LOG_INF("subscribed to upstream 0x2A37");
 	relay_enter_relaying();
@@ -309,7 +332,8 @@ void up_on_subscribed(struct bt_conn *conn, int err)
 void up_clear_skips(void)
 {
 	upstream_skip_clear();
-	link_fail_pending = false;
+	link_fail_count = 0;
+	scan_delay_ms = 0;
 }
 
 struct bt_conn *up_conn_usable(void)

@@ -96,29 +96,29 @@ stateDiagram-v2
 
 "Downstream lost" includes the device disconnecting a downstream that did not subscribe within 30 s (FR-204). "Rescan" is the manual rescan (section 6.1).
 
-| Event                                                             | From                                  | To / action                                                                                         |
-|-------------------------------------------------------------------|---------------------------------------|-----------------------------------------------------------------------------------------------------|
-| Downstream connected                                              | `ADVERTISING`                         | `SCANNING`. Stop advertising, start the 30 s subscription timer                                     |
-| Downstream connected                                              | `HOLDING`                             | `RELAYING`. Stop advertising, start the 30 s subscription timer; the no-signal time starts from now |
-| Downstream subscribed to 0x2A37                                   | Any with downstream                   | Stop the 30 s subscription timer                                                                    |
-| Downstream not subscribed to 0x2A37 within 30 s                   | Any with downstream                   | Disconnect downstream, then as "downstream lost"                                                    |
-| Candidate found                                                   | `SCANNING`                            | `CONNECTING`. Stop scanning                                                                         |
-| Subscribed to 0x2A37                                              | `CONNECTING`                          | `RELAYING`; the no-signal time starts from now                                                      |
-| No HRS, or discovery or subscription refused while the link is up | `CONNECTING`                          | Disconnect, skip this peer for 60 s, `SCANNING`                                                     |
-| Link not established, or lost before the subscription             | `CONNECTING`                          | `SCANNING`; skip this peer for 60 s only if its previous attempt failed the same way                |
-| `CONNECTING` not finished within 10 s                             | `CONNECTING`                          | Cancel the connection, skip this peer for 60 s, `SCANNING`                                          |
-| No heart rate notification for 15 s                               | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                               |
-| Heart rate notification received                                  | `NO_SIGNAL`                           | `RELAYING`                                                                                          |
-| Upstream lost                                                     | `RELAYING`, `NO_SIGNAL`               | `SCANNING`                                                                                          |
-| Upstream lost                                                     | `HOLDING`                             | `ADVERTISING`. Stop the hold timer; do not look for upstream                                        |
-| Downstream lost                                                   | `SCANNING`, `CONNECTING`              | `ADVERTISING`. Stop scanning or cancel the connection                                               |
-| Downstream lost                                                   | `RELAYING`, `NO_SIGNAL`               | `HOLDING`. Advertise again, start the 60 s hold timer                                               |
-| 60 s in `HOLDING`                                                 | `HOLDING`                             | Disconnect upstream, `ADVERTISING`                                                                  |
-| Manual rescan                                                     | `CONNECTING`, `RELAYING`, `NO_SIGNAL` | Disconnect upstream only, clear the skip list, `SCANNING`                                           |
-| Manual rescan                                                     | `SCANNING`                            | Clear the skip list, restart scanning                                                               |
-| Manual rescan                                                     | `HOLDING`                             | Disconnect upstream, stop the hold timer, `ADVERTISING`                                             |
-| Manual rescan                                                     | `ADVERTISING`                         | Nothing                                                                                             |
-| 10 min in `ADVERTISING` without USB power                         | `ADVERTISING`                         | Auto power off (section 7.2)                                                                        |
+| Event                                                             | From                                  | To / action                                                                                                            |
+|-------------------------------------------------------------------|---------------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| Downstream connected                                              | `ADVERTISING`                         | `SCANNING`. Stop advertising, start the 30 s subscription timer                                                        |
+| Downstream connected                                              | `HOLDING`                             | `RELAYING`. Stop advertising, start the 30 s subscription timer; the no-signal time starts from now                    |
+| Downstream subscribed to 0x2A37                                   | Any with downstream                   | Stop the 30 s subscription timer                                                                                       |
+| Downstream not subscribed to 0x2A37 within 30 s                   | Any with downstream                   | Disconnect downstream, then as "downstream lost"                                                                       |
+| Candidate found                                                   | `SCANNING`                            | `CONNECTING`. Stop scanning                                                                                            |
+| Subscribed to 0x2A37                                              | `CONNECTING`                          | `RELAYING`; the no-signal time starts from now                                                                         |
+| No HRS, or discovery or subscription refused while the link is up | `CONNECTING`                          | Disconnect, skip this peer for 60 s, `SCANNING`                                                                        |
+| Link not established, or lost before the subscription             | `CONNECTING`                          | `SCANNING` after 1 s, 2 s for the next failure in a row; at the third failure in a row skip this peer for 60 s instead |
+| `CONNECTING` not finished within 10 s                             | `CONNECTING`                          | Cancel the connection, skip this peer for 60 s, `SCANNING`                                                             |
+| No heart rate notification for 15 s                               | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                                                  |
+| Heart rate notification received                                  | `NO_SIGNAL`                           | `RELAYING`                                                                                                             |
+| Upstream lost                                                     | `RELAYING`, `NO_SIGNAL`               | `SCANNING`                                                                                                             |
+| Upstream lost                                                     | `HOLDING`                             | `ADVERTISING`. Stop the hold timer; do not look for upstream                                                           |
+| Downstream lost                                                   | `SCANNING`, `CONNECTING`              | `ADVERTISING`. Stop scanning or cancel the connection                                                                  |
+| Downstream lost                                                   | `RELAYING`, `NO_SIGNAL`               | `HOLDING`. Advertise again, start the 60 s hold timer                                                                  |
+| 60 s in `HOLDING`                                                 | `HOLDING`                             | Disconnect upstream, `ADVERTISING`                                                                                     |
+| Manual rescan                                                     | `CONNECTING`, `RELAYING`, `NO_SIGNAL` | Disconnect upstream only, clear the skip list, `SCANNING`                                                              |
+| Manual rescan                                                     | `SCANNING`                            | Clear the skip list, restart scanning                                                                                  |
+| Manual rescan                                                     | `HOLDING`                             | Disconnect upstream, stop the hold timer, `ADVERTISING`                                                                |
+| Manual rescan                                                     | `ADVERTISING`                         | Nothing                                                                                                                |
+| 10 min in `ADVERTISING` without USB power                         | `ADVERTISING`                         | Auto power off (section 7.2)                                                                                           |
 
 Rules for every transition:
 
@@ -239,7 +239,7 @@ An advertisement is a candidate when all of these hold:
 
 - The device connects to the first candidate found. *(Open: collect candidates for a while and pick the strongest, OI-05.)*
 - Preferring a peer whose address had HRS earlier in the same power cycle is not implemented: the iPhone changed its address when the same app restarted (MeshTracker X1, 2026-12-18), so the address rarely matches (D-09 in the [detailed design](detailed-design.md#15-open-issues)).
-- The skip list holds peers that had no HRS or did not finish connecting, for 60 s *(initial)* each. A link that fails before the subscription (not established, or lost during discovery) is usually the radio, not the peer: the peer is skipped only when it fails that way twice in a row (MeshTracker X1, 2026-12-18: an iPhone was skipped for 60 s after one such failure). The time is short because iPhones change their address regularly, so a long entry would not help and could hit an unrelated device that later gets the same address. A manual rescan clears the list.
+- The skip list holds peers that had no HRS or did not finish connecting, for 60 s *(initial)* each. A link that fails before the subscription (not established, or lost during discovery) is usually the radio, not the peer: scanning starts again after 1 s *(initial)*, twice as long after each further failure of the same peer in a row, and the peer is skipped only at the third failure in a row *(initial)* (MeshTracker X1: an iPhone was skipped for 60 s after one such failure on 2026-12-18, and after two failures right after the bike computer connected on 2026-12-20). The time is short because iPhones change their address regularly, so a long entry would not help and could hit an unrelated device that later gets the same address. A manual rescan clears the list.
 
 ### 4.2 Connecting and subscribing
 
@@ -438,6 +438,8 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Downstream subscription timeout         | 30 s                    | 2.2     |
 | Connecting timeout                      | 10 s                    | 4.2     |
 | Skip time for a failed candidate        | 60 s                    | 4.1     |
+| Wait after a link failure               | 1 s, doubled each time  | 4.1     |
+| Link failures in a row before a skip    | 3                       | 4.1     |
 | Hold time after downstream is lost      | 60 s                    | 2.2     |
 | No-signal time                          | 15 s                    | 2.1     |
 | Auto power off time                     | 10 min                  | 7.2     |
