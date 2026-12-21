@@ -166,6 +166,23 @@ config APP_UP_SKIP_MS
 	int "Skip time for a failed candidate (ms)"
 	default 60000
 
+config APP_UP_LINK_RETRY_MS
+	int "Wait before retrying after an upstream link failure (ms)"
+	default 1000
+	range 0 10000
+	help
+	  After a link that failed before the subscription (not established,
+	  or lost during discovery), scanning starts again only after this
+	  time, doubled for each further failure of the same peer in a row.
+
+config APP_UP_LINK_FAIL_SKIP_COUNT
+	int "Link failures in a row before a peer is skipped"
+	default 3
+	range 1 5
+	help
+	  The peer is skipped for APP_UP_SKIP_MS when its link fails this many
+	  times in a row before the subscription.
+
 config APP_SCAN_INTERVAL_MS
 	int "Scan interval (ms)"
 	default 100
