@@ -224,7 +224,7 @@ bool ui_muted(void)
  */
 #define TONE_HZ 3136 /* G7 */
 
-static const struct buzzer_tone snd_click[] = {
+static const struct buzzer_tone snd_rescan[] = {
 	{ 4186, 15 },
 };
 static const struct buzzer_tone snd_unmute[] = {
@@ -250,7 +250,7 @@ static const struct {
 	const struct buzzer_tone *tones;
 	size_t count;
 } sounds[] = {
-	[UI_SOUND_CLICK] = { "click", snd_click, ARRAY_SIZE(snd_click) },
+	[UI_SOUND_RESCAN] = { "rescan", snd_rescan, ARRAY_SIZE(snd_rescan) },
 	[UI_SOUND_UNMUTE] = { "unmute", snd_unmute, ARRAY_SIZE(snd_unmute) },
 	[UI_SOUND_HR_BACK] = { "heart rate back", snd_hr_back, ARRAY_SIZE(snd_hr_back) },
 	[UI_SOUND_RELAY_STARTED] = { "relay started", snd_relay_started,

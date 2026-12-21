@@ -109,7 +109,7 @@ void button_poll(void)
 	case 2:
 		LOG_INF("double click: rescan");
 		ui_feedback(2);
-		ui_sound(UI_SOUND_CLICK);
+		ui_sound(UI_SOUND_RESCAN);
 		relay_rescan();
 		break;
 	case 3:

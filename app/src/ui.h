@@ -41,7 +41,7 @@ bool ui_muted(void);
 /* Event sounds (docs/design.md 6.3), in priority order: a sound replaces a
  * lower one that is playing; a lower one is dropped. */
 enum ui_sound {
-	UI_SOUND_CLICK = 1,
+	UI_SOUND_RESCAN = 1,
 	UI_SOUND_UNMUTE,
 	UI_SOUND_HR_BACK,
 	UI_SOUND_RELAY_STARTED,
