@@ -200,7 +200,7 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 | Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                                                                    |
 | ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                                                             |
 | ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                                                         |
-| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`                                                 |
+| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.1+0`                                                 |
 | ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`                                         |
 
 - The Heart Rate Service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
@@ -425,7 +425,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 
   ```
   heartbeat uptime=60s wdt=armed(4000ms,err=0) relay=RELAYING
-  identity 0.3.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
+  identity 0.3.1 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
   ```
 
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).

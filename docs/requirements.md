@@ -11,7 +11,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, no-contact notifications are dropped (FR-107), and the Battery and Device Information services are exposed (FR-207, FR-208) (version 0.3.0).
+Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, no-contact notifications are dropped (FR-107), and the Battery and Device Information services are exposed (FR-207, FR-208); a failed upstream link is retried after a wait (version 0.3.1).
 
 Conventions:
 
