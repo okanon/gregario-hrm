@@ -11,7 +11,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). The Battery and Device Information services (3.3) are being implemented. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). So are the Battery and Device Information services (3.3). Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 
@@ -200,7 +200,7 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 | Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                              |
 | ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                       |
 | ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                   |
-| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.2.0+0`           |
+| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`           |
 | ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`   |
 
 - The Heart Rate Service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
@@ -424,7 +424,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 
   ```
   heartbeat uptime=60s wdt=armed(4000ms,err=0) relay=RELAYING
-  identity 0.2.1 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
+  identity 0.3.0 on meshtracker_x1/nrf52840, name "Gregar.io HRM A1B2", address C0:11:22:33:A1:B2 (random)
   ```
 
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).

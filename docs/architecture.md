@@ -13,7 +13,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), and the Battery and Device Information services (being implemented). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), and the Battery and Device Information services. Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -348,7 +348,7 @@ flowchart TD
 ```
 
 - A board definition taken from another project is added to the SBOM as an extra component.
-- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.2.1 on <board>`) and matches the release tag (`v0.2.1`).
+- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.3.0 on <board>`) and matches the release tag (`v0.3.0`).
 - Development happens in the Dev Container (`.devcontainer/`). The container has no access to devices. Writing firmware is done by a person on the host.
 - *(Planned)* CI checks every board's build, because a bad image on a board without a debug port cannot be fixed with a debugger. A failed check fails the build:
     - every UF2 block lies in the accepted range (NFR-106);
