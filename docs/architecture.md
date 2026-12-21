@@ -12,7 +12,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -195,7 +195,7 @@ flowchart TB
     subgraph ncs["nRF Connect SDK v3.4.3 / Zephyr 4.4.2"]
         direction LR
         kernel["Kernel"]
-        drivers["GPIO, PWM, WDT, ADC (planned)"]
+        drivers["GPIO, PWM, WDT, ADC"]
         usbstack["USB device stack<br/>(CDC ACM)"]
         bt["Bluetooth Host, GATT,<br/>bt_gatt_dm"]
         sdc["SoftDevice Controller"]

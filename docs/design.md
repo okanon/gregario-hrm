@@ -10,7 +10,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 
-Status: draft, 2026-12-20. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off and auto power off; battery handling is not yet. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 

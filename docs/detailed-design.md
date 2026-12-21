@@ -443,7 +443,7 @@ flowchart TD
 
 ### 12.2 Application options
 
-Defaults are the initial values in the [design, section 9](design.md#9-tunable-values), so a tuned value is changed in one place. Options for stages 4–6 are marked *(planned)*; their names may change. Values that are not in the design: `CONFIG_APP_RELAY_WQ_STACK_SIZE` starts at 2048 (section 3), and `CONFIG_APP_CLICK_DECIDE_MS` takes 350 from the design's 300–400 ms range.
+Defaults are the initial values in the [design, section 9](design.md#9-tunable-values), so a tuned value is changed in one place. Options still marked *(planned)* do not exist yet; their names may change. Values that are not in the design: `CONFIG_APP_RELAY_WQ_STACK_SIZE` starts at 2048 (section 3), and `CONFIG_APP_CLICK_DECIDE_MS` takes 350 from the design's 300–400 ms range.
 
 | Option                                                     | Design value                                             |
 |------------------------------------------------------------|----------------------------------------------------------|
