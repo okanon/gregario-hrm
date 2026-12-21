@@ -23,6 +23,19 @@
  *   - cut-off (CONFIG_APP_BATT_CUTOFF_MV, at or below): power_request_off()
  *     once; power.c carries it out on the main thread.
  *
+ * Battery Service (CONFIG_APP_BAS, FR-207): every valid reading is turned
+ * into the percentage left until the cut-off (0 % at
+ * CONFIG_APP_BATT_CUTOFF_MV) with the board's curve (the
+ * "gregario-hrm,battery" node, ocv-capacity-table-0) and reported with bt_bas_set_battery_level(),
+ * which notifies every subscribed peer (normally the bike computer). A
+ * change is reported at most once per BATT_PERIOD_MS, also while rechecks
+ * run every BATT_RECHECK_MS: a link that stops acknowledging is dropped by
+ * its supervision timeout (32 s at most) before the next report, so this
+ * module never has more than one ATT buffer in flight per link
+ * (relay_fwd.c counts them). Readings on USB power
+ * are reported too; they are higher while charging. Runs on the system work
+ * queue, where Zephyr never waits for an ATT buffer (it fails instead).
+ *
  * The ratio comes from the board (vbatt). On the MeshTracker X1 it is 2:1
  * according to ZephCore and Meshtastic; the resistor values are not known
  * and the ratio is not yet checked against a known voltage.
@@ -47,6 +60,15 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/adc/voltage_divider.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/sensor/battery.h>
+
+#if defined(CONFIG_APP_BAS)
+#include <zephyr/bluetooth/services/bas.h>
+#endif
+
+#define BATTERY_CURVE DT_COMPAT_GET_ANY_STATUS_OKAY(gregario_hrm_battery)
+BUILD_ASSERT(DT_HAS_COMPAT_STATUS_OKAY(gregario_hrm_battery),
+	     "a board with vbatt needs a \"gregario-hrm,battery\" node with its curve");
 
 LOG_MODULE_REGISTER(battery, CONFIG_APP_LOG_LEVEL);
 
@@ -72,7 +94,11 @@ BUILD_ASSERT(BATT_SETTLE_US / 1000 + 10 < BATT_SWITCH_GUARD_MS,
 static const struct voltage_divider_dt_spec divider = VOLTAGE_DIVIDER_DT_SPEC_GET(VBATT);
 static const struct gpio_dt_spec divider_switch = GPIO_DT_SPEC_GET(VBATT, power_gpios);
 
+static const int32_t ocv_table[BATTERY_OCV_TABLE_LEN] =
+	BATTERY_OCV_TABLE_DT_GET(BATTERY_CURVE, ocv_capacity_table_0);
+
 static atomic_t last_mv = ATOMIC_INIT(-1);
+static atomic_t last_pct = ATOMIC_INIT(-1);
 /* The last valid reading without USB power, and k_uptime_get_32() then. */
 static atomic_t battery_only_mv = ATOMIC_INIT(-1);
 static atomic_t battery_only_at;
@@ -82,6 +108,12 @@ static atomic_t low;
 static uint8_t warn_count;
 static uint8_t cutoff_count;
 static bool cutoff_requested;
+#if defined(CONFIG_APP_BAS)
+/* The level last given to the Battery Service (-1: none yet) and
+ * k_uptime_get_32() then; used by read_handler() only. */
+static int bas_pct = -1;
+static uint32_t bas_at;
+#endif
 /* Set by the guard timer; logged from the work queue. */
 static atomic_t guard_fired;
 static bool adc_ready;
@@ -118,6 +150,49 @@ static void schedule_next(void)
 		k_work_reschedule(&start_work,
 				  K_MSEC(confirming ? BATT_RECHECK_MS : BATT_PERIOD_MS));
 	}
+}
+
+/*
+ * Percentage left until the cut-off, 0..100: the board's curve gives the
+ * charge in milli-percent, and the charge at CONFIG_APP_BATT_CUTOFF_MV is
+ * taken as 0 %, so that the rider sees 0 % when the device is about to
+ * power off (design 7.3). A cut-off at or above the top of the curve (test
+ * builds) gives 100 % above it and 0 % otherwise.
+ */
+static int to_percent(int32_t mv)
+{
+	int32_t soc = battery_soc_lookup(ocv_table, (uint32_t)mv * 1000U);
+	int32_t soc_cut = battery_soc_lookup(ocv_table, CONFIG_APP_BATT_CUTOFF_MV * 1000U);
+	int32_t span = 100000 - soc_cut;
+
+	if (span <= 0) {
+		return mv > CONFIG_APP_BATT_CUTOFF_MV ? 100 : 0;
+	}
+	return CLAMP(((soc - soc_cut) * 100 + span / 2) / span, 0, 100);
+}
+
+/* Report a changed level to the Battery Service, at most once per
+ * BATT_PERIOD_MS (see the top of the file). */
+static void report_level(int pct)
+{
+#if defined(CONFIG_APP_BAS)
+	uint32_t now = k_uptime_get_32();
+	int err;
+
+	if (pct == bas_pct || (bas_pct >= 0 && now - bas_at < BATT_PERIOD_MS)) {
+		return;
+	}
+	err = bt_bas_set_battery_level((uint8_t)pct);
+	if (err) {
+		/* Retried with the next reading. */
+		LOG_WRN("battery level not reported (err %d)", err);
+		return;
+	}
+	bas_pct = pct;
+	bas_at = now;
+#else
+	ARG_UNUSED(pct);
+#endif
 }
 
 /* Count a valid reading against the thresholds (see the top of the file). */
@@ -229,12 +304,16 @@ static void read_handler(struct k_work *work)
 	} else if (mv < BATT_VALID_MIN_MV || mv >= BATT_VALID_MAX_MV) {
 		LOG_WRN("battery reading %d mV out of range, ignored", (int)mv);
 	} else {
+		int pct = to_percent(mv);
+
 		atomic_set(&last_mv, mv);
+		atomic_set(&last_pct, pct);
 		if (!safety_usb_powered()) {
 			atomic_set(&battery_only_at, (atomic_val_t)k_uptime_get_32());
 			atomic_set(&battery_only_mv, mv);
 		}
-		LOG_DBG("battery %d mV", (int)mv);
+		LOG_DBG("battery %d mV, %d %%", (int)mv, pct);
+		report_level(pct);
 		judge(mv);
 	}
 
@@ -269,6 +348,11 @@ int battery_mv(void)
 	return (int)atomic_get(&last_mv);
 }
 
+int battery_percent(void)
+{
+	return (int)atomic_get(&last_pct);
+}
+
 int battery_mv_on_battery(uint32_t *age_s)
 {
 	int mv = (int)atomic_get(&battery_only_mv);
@@ -297,6 +381,11 @@ void battery_init(void)
 }
 
 int battery_mv(void)
+{
+	return -1;
+}
+
+int battery_percent(void)
 {
 	return -1;
 }

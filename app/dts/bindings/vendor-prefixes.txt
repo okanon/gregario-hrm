@@ -1,0 +1,6 @@
+# Vendor prefixes of the application's own devicetree bindings.
+#
+# SPDX-FileCopyrightText: Copyright (c) 2026 okanon
+# SPDX-License-Identifier: Apache-2.0
+
+gregario-hrm	Gregar.io HRM (this application)

@@ -70,6 +70,17 @@ config APP_BATT_WARN_MV
 	  D-06). Initial value, about 20 % left by the MeshTracker X1 curve
 	  of ZephCore and Meshtastic. Higher values are for test builds.
 
+config APP_BAS
+	bool "Battery Service (BAS)"
+	default y if $(dt_nodelabel_enabled,vbatt)
+	depends on $(dt_nodelabel_enabled,vbatt)
+	select BT_BAS
+	help
+	  Report the battery level in percent to the bike computer through
+	  the Battery Service (0x180F, FR-207). Only on boards that measure
+	  the battery; they also describe the curve in a
+	  "gregario-hrm,battery" node (docs/architecture.md 2.2).
+
 config APP_BATT_CUTOFF_MV
 	int "Low battery cut-off (mV)"
 	default 3500
@@ -206,3 +217,8 @@ config APP_HOLD_MS
 	  disconnects, so a short drop or a stop does not lose it.
 
 endmenu
+
+# Device Information Service (FR-208): the hardware revision is the board
+# name. Zephyr gives this option no default, so this one applies.
+config BT_DIS_HW_REV_STR
+	default "$(BOARD)"

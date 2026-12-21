@@ -13,7 +13,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), and the Battery and Device Information services (being implemented). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -62,14 +62,14 @@ A board that does not meet these (another SoC, another bootloader, another flash
 
 ### 2.2 Capabilities
 
-| Capability          | Devicetree names                                                                                                         | Required | Without it                                                                                                                                                                      |
-|---------------------|--------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| RGB LED             | aliases `led-red`, `led-green`, `led-blue`                                                                               | Yes      | Build error                                                                                                                                                                     |
-| User button         | alias `sw0`                                                                                                              | No       | No button DFU, no power button, no click actions                                                                                                                                |
-| Buzzer              | alias `buzzer` (PWM) and node label `sensor_power` (power switch)                                                        | No       | Buzzer calls do nothing                                                                                                                                                         |
-| Built-in battery    | —                                                                                                                        | No       | Not used by the code. The firmware treats "no USB power" (`safety_usb_powered()` false) as battery operation; a board without a battery reaches it only with an external supply |
-| Battery measurement | node label `vbatt` with compatible `voltage-divider` (`io-channels`, `output-ohms`, `full-ohms`, optional `power-gpios`) | No       | No low battery warning or power off                                                                                                                                             |
-| Parts to keep off   | see the table below                                                                                                      | No       | Nothing to switch off                                                                                                                                                           |
+| Capability          | Devicetree names                                                                                                                                                                                                        | Required | Without it                                                                                                                                                                      |
+|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| RGB LED             | aliases `led-red`, `led-green`, `led-blue`                                                                                                                                                                              | Yes      | Build error                                                                                                                                                                     |
+| User button         | alias `sw0`                                                                                                                                                                                                             | No       | No button DFU, no power button, no click actions                                                                                                                                |
+| Buzzer              | alias `buzzer` (PWM) and node label `sensor_power` (power switch)                                                                                                                                                       | No       | Buzzer calls do nothing                                                                                                                                                         |
+| Built-in battery    | —                                                                                                                                                                                                                       | No       | Not used by the code. The firmware treats "no USB power" (`safety_usb_powered()` false) as battery operation; a board without a battery reaches it only with an external supply |
+| Battery measurement | node label `vbatt` with compatible `voltage-divider` (`io-channels`, `output-ohms`, `full-ohms`, optional `power-gpios`), and a node with compatible `gregario-hrm,battery` (`ocv-capacity-table-0`, the battery curve) | No       | No low battery warning or power off, no Battery Service                                                                                                                         |
+| Parts to keep off   | see the table below                                                                                                                                                                                                     | No       | Nothing to switch off                                                                                                                                                           |
 
 Parts to keep off: each name is optional. `power.c` drives the listed property to its inactive level at start and before System OFF.
 
@@ -96,7 +96,7 @@ A part that cannot be described this way (for example a regulator mode or a pin 
 
 1. Check the platform requirements (2.1). Stop if any is not met.
 2. Add or reuse the board definition. A board defined in this repository goes under `boards/<vendor>/<board>/`.
-3. Add `app/boards/<board>.overlay` with the LED aliases and the capabilities in 2.2.
+3. Add `app/boards/<board>.overlay` with the LED aliases and the capabilities in 2.2. A board with battery measurement also needs its battery curve (`gregario-hrm,battery`); the build fails without it.
 4. Write `docs/boards/<board>.md` from the template, and add a row to the board matrix.
 5. Add the board to the CI build matrix.
 6. Try it on hardware in the order given in the board document, starting with the recovery paths.
@@ -314,7 +314,7 @@ stateDiagram-v2
 
 ```
 gregario-hrm/
-├── app/                          Application (CMakeLists.txt, prj.conf, src/, boards/<board>.overlay)
+├── app/                          Application (CMakeLists.txt, prj.conf, src/, boards/<board>.overlay, dts/bindings/)
 ├── boards/<vendor>/<board>/      Board definitions kept in this repository
 ├── zephyr/module.yml             Makes this repository a Zephyr module (board_root)
 ├── west.yml                      Pins nRF Connect SDK v3.4.3

@@ -59,3 +59,4 @@ Seen with the MeshTracker X1:
 - With HeartCast: after about 90 s without heart rate, it showed 0 for a long time even though notifications were sent again and it stayed connected and subscribed; it recovered by itself ([requirements, OI-08](requirements.md#8-open-issues)). Not reproduced with AirHRM.
 - It shows 100 for `04 64` from AirHRM: it does not hide a value whose sensor contact is not detected (2026-12-21).
 - With those `04 64` dropped by the relay (FR-107), so that no notification comes, it shows 0 (2026-12-21).
+- It kept relaying after the Battery and Device Information services moved the Heart Rate Service handles (2026-12-21). Whether it shows the battery level could not be checked.
