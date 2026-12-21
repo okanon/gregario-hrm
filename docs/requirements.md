@@ -240,12 +240,12 @@ A supported board may have no reset button, a battery that cannot be removed, an
 
 ## 7. Assumptions
 
-| ID   | Assumption                                                                       | Verified                                                                                    |
-|------|----------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| A-01 | Upstream apps send HRM notifications of at most 20 bytes when the ATT MTU is 23. | AirHRM: 2-byte notifications (XIAO)                                                         |
-| A-03 | Upstream apps may stop notifying while not measuring, but stay connected.        | AirHRM on XIAO                                                                              |
-| A-04 | Bike computers remember a sensor by its BLE address.                             | Not verified                                                                                |
-| A-05 | HRS 1.0 requires the Control Point when Energy Expended is supported.            | Reported in review (HRS 1.0, sections 3.1 and 3.3); not yet read by us in the specification |
+| ID   | Assumption                                                                       | Verified                                                                                                                                                     |
+|------|----------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| A-01 | Upstream apps send HRM notifications of at most 20 bytes when the ATT MTU is 23. | AirHRM: 2-byte notifications (XIAO)                                                                                                                          |
+| A-03 | Upstream apps may stop notifying while not measuring, but stay connected.        | AirHRM on XIAO                                                                                                                                               |
+| A-04 | Bike computers remember a sensor by its BLE address.                             | BSC100Max with the MeshTracker X1: recognized as the same sensor after a long time off, and after the device name changed (2026-12-20) without pairing again |
+| A-05 | HRS 1.0 requires the Control Point when Energy Expended is supported.            | Reported in review (HRS 1.0, sections 3.1 and 3.3); not yet read by us in the specification                                                                  |
 
 ## 8. Open issues
 
