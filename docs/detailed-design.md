@@ -11,7 +11,7 @@ This document describes how the firmware is built inside: source files and inter
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag` and `battery` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off, and the Battery and Device Information services (FR-207, FR-208, being implemented): the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag` and `battery` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -21,6 +21,7 @@ app/
 ├── Kconfig                 Application options (section 12)
 ├── prj.conf
 ├── boards/<board>.overlay  Capability names, unused peripherals off
+├── dts/bindings/           Binding of the battery curve node (11.5)
 └── src/
     ├── main.c              Main loop
     ├── safety.c/h          Watchdog, DFU entry, reset cause          (exists)
@@ -37,7 +38,7 @@ app/
     ├── button.c/h          Click counting                            (exists)
     ├── ui.c/h              LED patterns, sound requests, mute        (exists)
     ├── diag.c/h            Counters, periodic log                    (exists)
-    └── battery.c/h         Battery measurement                       (exists)
+    └── battery.c/h         Battery measurement, Battery Service      (exists)
 ```
 
 Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier: Apache-2.0`. Comments in code are in English.
@@ -230,7 +231,7 @@ flowchart TD
     - If the oldest has no completion after 1 s (the guard), one more may go, never a third. The guard does not count the stuck one as free: its buffer stays held until its completion or the disconnect.
     - The count goes down on the completion callback and when `bt_gatt_notify_cb()` returns an error, never below 0. It is reset to 0 when downstream is lost: the stack frees those buffers and reports no completion. A generation number, passed as the callback's `user_data` and changed on each reset, makes a late completion from an old connection leave the count alone.
     - Only `relay_wq` increments the count and waits; items wait in `fwd_q` (drop-oldest). The notification callback in the RX thread never waits.
-    - `CONFIG_BT_ATT_TX_COUNT=5` keeps at least 3 buffers free next to 2 notifications in flight (a `BUILD_ASSERT` in `relay_fwd.c`).
+    - `CONFIG_BT_ATT_TX_COUNT=7` keeps at least 3 buffers free next to 2 heart rate notifications in flight and 1 battery level notification per link (boards with the Battery Service, 11.5; a `BUILD_ASSERT` in `relay_fwd.c`).
     - Notifications come at most about once a second, so this never limits normal forwarding. The `-ENOMEM` retry stays for other failures of the same kind.
 - **Send slot**: one item moved out of the queue before sending. `k_msgq` has no way to push back to the head, and leaving the head in place with `k_msgq_peek()` would race with the overflow handling above.
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
@@ -413,6 +414,7 @@ flowchart TD
 - The heartbeat logs `low=0/1`; the decisions are logged at once (`battery low: ...`, `battery empty: ..., powering off`, `USB power, low battery warning cleared`).
 - Cut-off calls `power_request_off(POWER_OFF_LOW_BATTERY)` once; `battery` never powers off by itself. Boards without `sw0` ignore the request (no button to power on again).
 - Charger pins are never touched.
+- Battery Service (`CONFIG_APP_BAS`, FR-207): selected by default when the board has `vbatt`, and then needs a node with compatible `gregario-hrm,battery` (binding in `app/dts/bindings/`, built on Zephyr's `battery.yaml`) whose `ocv-capacity-table-0` gives the voltage at 0 %, 10 %, …, 100 % (a `BUILD_ASSERT` in `battery.c`). Each valid reading is turned into a charge with `battery_soc_lookup()` (`zephyr/drivers/sensor/battery.h`) and scaled so that the charge at `CONFIG_APP_BATT_CUTOFF_MV` is 0 % and the top of the curve 100 % (a cut-off at or above the top, in test builds, gives 100 % above it and 0 % otherwise). The percentage is kept for `battery_percent()` and the heartbeat (`batt=4316mV(99%)`), and given to `bt_bas_set_battery_level()` when it changed, at most once per 60 s even while rechecks run every 10 s. That call notifies every subscribed peer (normally the bike computer; the phone could subscribe too) from the system work queue, where Zephyr does not wait for an ATT buffer; a failure is logged and the next reading tries again. Since a link that stops acknowledging is dropped by its supervision timeout (32 s at most) within 60 s, at most one battery notification per link holds an ATT buffer (section 6).
 
 ## 12. Configuration
 
@@ -433,10 +435,13 @@ flowchart TD
 | `CONFIG_BT_L2CAP_TX_MTU`                                     | 23                                  | C-04                                                                                                                                                                           |
 | `CONFIG_BT_BUF_ACL_RX_SIZE`                                  | 27                                  | ATT MTU 23 + L2CAP header 4                                                                                                                                                    |
 | `CONFIG_BT_GATT_AUTO_UPDATE_MTU`                             | n (default)                         | C-04                                                                                                                                                                           |
-| `CONFIG_BT_ATT_TX_COUNT`                                     | 5                                   | ATT buffers shared by both links: 2 notifications in flight at most, 3 left for requests and responses (section 6)                                                             |
+| `CONFIG_BT_ATT_TX_COUNT`                                     | 7                                   | ATT buffers shared by both links: 2 heart rate and 2 battery notifications (1 per link) in flight at most, 3 left for requests and responses (section 6)                       |
 | `CONFIG_BT_PRIVACY`                                          | n                                   | Fixed address (FR-202)                                                                                                                                                         |
 | `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                               | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)                  |
 | `CONFIG_BT_SETTINGS`                                         | not set                             | No bonding                                                                                                                                                                     |
+| `CONFIG_BT_DIS`                                              | y                                   | Device Information Service (FR-208): manufacturer `Gregar.io`, model `Gregar.io HRM`, firmware revision from `app/VERSION`, hardware revision `$(BOARD)` (`app/Kconfig`)       |
+| `CONFIG_BT_DIS_PNP`                                          | n                                   | No PnP ID: there is no assigned vendor ID to report                                                                                                                            |
+| `CONFIG_BT_BAS`                                              | selected by `CONFIG_APP_BAS`        | Battery Service on boards with battery measurement (FR-207, 11.5)                                                                                                              |
 | `CONFIG_LOG`, `CONFIG_LOG_MODE_DEFERRED`                     | y                                   | All modules log with `LOG_*`, never `printk()`. Logging never waits in the caller; the log thread writes to the console and drops messages when its buffer is full             |
 | `CONFIG_APP_LOG_LEVEL`                                       | 3 (info)                            | Log level of the application modules (`app/Kconfig`)                                                                                                                           |
 | `CONFIG_LOG_BACKEND_UART_OUTPUT_CUSTOM`, `CONFIG_LOG_OUTPUT` | y                                   | Standard text format with the module name right-aligned to `CONFIG_APP_LOG_SOURCE_WIDTH` (10), set from `log_format.c` in `PRE_KERNEL_1` so that panic output is formatted too |
@@ -474,6 +479,7 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 | `CONFIG_APP_LOG_LEVEL`, `CONFIG_APP_LOG_SOURCE_WIDTH`      | Not in the design (12.1)                                                            |
 | `CONFIG_APP_MELODY_FILE`                                   | Not in the design (11.3)                                                            |
 | `CONFIG_APP_FORWARD_NO_CONTACT`                            | No-contact notifications forwarded instead of dropped (design 5, FR-107); default n |
+| `CONFIG_APP_BAS`                                           | Not in the design (11.5); on by default with `vbatt`                                |
 
 ### 12.3 Checked in CI *(planned)*
 
@@ -481,13 +487,13 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 ## 13. Resource budget
 
-| Resource            | Budget                                                | Now                                |
-|---------------------|-------------------------------------------------------|------------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)   | 230,160 B, 28.5 % (X1, 2026-12-20) |
-| `relay_wq` stack    | Measured, start 2048 bytes                            | 2048, not measured (D-11)          |
-| Connection slots    | 2                                                     | 2                                  |
-| Forwarding queue    | 8 × 21 bytes                                          | 8 × 21 bytes                       |
-| ATT buffers         | 5, shared; at most 2 used by downstream notifications | 5                                  |
+| Resource            | Budget                                                                           | Now                                |
+|---------------------|----------------------------------------------------------------------------------|------------------------------------|
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 242,472 B, 30.1 % (X1, 2026-12-21) |
+| `relay_wq` stack    | Measured, start 2048 bytes                                                       | 2048, not measured (D-11)          |
+| Connection slots    | 2                                                                                | 2                                  |
+| Forwarding queue    | 8 × 21 bytes                                                                     | 8 × 21 bytes                       |
+| ATT buffers         | 7, shared; at most 2 used by heart rate notifications and 2 by the battery level | 7                                  |
 
 The size is checked after each stage of section 14, and reported if it approaches the limit.
 

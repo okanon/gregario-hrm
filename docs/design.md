@@ -11,7 +11,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
+Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). The Battery and Device Information services (3.3) are being implemented. Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
 Behavior that needs a board capability (user button, buzzer, battery measurement) exists only on boards that have it ([architecture, 2.2](architecture.md#22-capabilities)).
 
@@ -50,12 +50,12 @@ flowchart LR
 | Module       | Externally visible role                                                                   | Requirements               |
 |--------------|-------------------------------------------------------------------------------------------|----------------------------|
 | `relay`      | Owns the relay state (section 2), decides when to advertise, scan, connect and disconnect | FR-1xx, FR-301, FR-305–307 |
-| `downstream` | Advertising, the HRS GATT service, notifications toward the bike computer (section 3)     | FR-201–206                 |
+| `downstream` | Advertising, the HRS GATT service, notifications toward the bike computer (section 3)     | FR-201–206, FR-208         |
 | `upstream`   | Finding, connecting to and subscribing to the phone (section 4)                           | FR-302–304                 |
 | `button`     | Turns presses into click actions (section 6.1)                                            | FR-407                     |
 | `ui`         | LED patterns and buzzer sounds, mute (sections 6.2, 6.3)                                  | FR-401–406                 |
 | `power`      | Power button, auto power off, low battery power off, System OFF (section 7)               | FR-501–506                 |
-| `battery`    | Battery voltage, low battery (section 7.3)                                                | FR-504                     |
+| `battery`    | Battery voltage, low battery, battery level for the Battery Service (sections 3.3, 7.3)   | FR-504, FR-207             |
 | `diag`       | Counters and log output (section 8)                                                       | FR-603–605                 |
 | `safety`     | Watchdog and DFU entry; unchanged by the relay                                            | NFR-101–104                |
 
@@ -189,16 +189,25 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 
 ### 3.3 GATT service
 
-| Service / characteristic                | UUID     | Properties | Behavior                                          |
-|-----------------------------------------|----------|------------|---------------------------------------------------|
-| Heart Rate Service                      | `0x180D` | Primary    |                                                   |
-| ↳ Heart Rate Measurement                | `0x2A37` | Notify     | Measurements from upstream, unchanged (section 5) |
-| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write | Downstream enables notifications here             |
-| ↳ Heart Rate Control Point              | `0x2A39` | Write      | Always present; see 3.4                           |
-| ↳ Body Sensor Location                  | `0x2A38` | Read       | *(Open, OI-03)*                                   |
+| Service / characteristic                | UUID     | Properties  | Behavior                                          |
+|-----------------------------------------|----------|-------------|---------------------------------------------------|
+| Heart Rate Service                      | `0x180D` | Primary     |                                                   |
+| ↳ Heart Rate Measurement                | `0x2A37` | Notify      | Measurements from upstream, unchanged (section 5) |
+| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write  | Downstream enables notifications here             |
+| ↳ Heart Rate Control Point              | `0x2A39` | Write       | Always present; see 3.4                           |
+| Battery Service                         | `0x180F` | Primary     | Boards with battery measurement only (FR-207)     |
+| ↳ Battery Level                         | `0x2A19` | Read/Notify | Percentage left until the cut-off (7.3)           |
+| Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                              |
+| ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                       |
+| ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                   |
+| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.2.0+0`           |
+| ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`   |
 
-- The service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
+- The Heart Rate Service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
 - One downstream at a time (FR-203). A second downstream cannot connect because advertising is stopped.
+- The Battery and Device Information services use Zephyr's implementations (`CONFIG_BT_BAS`, `CONFIG_BT_DIS`). Their UUIDs are not advertised; the advertising data is unchanged (3.1).
+- Body Sensor Location (`0x2A38`) is not exposed (requirements, section 2).
+- Adding services moves the attribute handles of the Heart Rate Service. Without bonding a bike computer should discover them again on each connection; one that keeps old handles may need the sensor removed and paired again. The BSC100Max kept showing heart rate after the change (MeshTracker X1, 2026-12-21).
 
 ### 3.4 Heart Rate Control Point
 
@@ -384,6 +393,7 @@ sequenceDiagram
 - Both thresholds are confirmed by several measurements before acting: after the first low reading, the battery is measured again every 10 s, and 3 low readings in a row decide.
 - Nothing is decided on USB power (readings are higher while charging); unplugging starts the count again.
 - Readings near 0 V or at 5 V or above are treated as invalid and cause no action.
+- Every valid reading is also turned into a percentage and reported through the Battery Service (3.3, FR-207). The percentage is what is left until the cut-off: the board's battery curve gives the charge, and the charge at the cut-off counts as 0 %, so the bike computer shows 0 % when the device is about to power off. With the X1 curve the cut-off (3.5 V) is about 10 % of the cell, so the warning (3.6 V, about 20 % of the cell) shows about 12 %. A change is notified at most once a minute. Readings on USB power are reported too, so the level shows higher while charging.
 
 ## 8. Diagnostics
 
@@ -456,4 +466,4 @@ The configuration symbols are listed in the [detailed design](detailed-design.md
 | D-05 | Whether mute also silences the power off tone (6.3)                                                                    |
 | D-06 | Low battery warning threshold (7.3): 3.6 V initial; check the time from warning to cut-off by running the battery down |
 
-Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-03 (3.3), OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
+Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).

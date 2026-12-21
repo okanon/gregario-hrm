@@ -11,7 +11,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, and no-contact notifications are dropped (FR-107) (version 0.2.1).
+Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, and no-contact notifications are dropped (FR-107) (version 0.2.1). The Battery and Device Information services (FR-207, FR-208) are being implemented.
 
 Conventions:
 
@@ -58,6 +58,7 @@ Out of scope:
 - The phone app and the wearable. Gregar.io HRM works with any app that broadcasts a standard HRS.
 - Interpreting or processing heart rate data (averaging, zones, recording).
 - Relaying other BLE profiles (power, cadence, speed).
+- The HRS Body Sensor Location characteristic (`0x2A38`, optional). The device cannot know it before upstream connects, a fixed value could be wrong, and bike computers rarely show it.
 - Over-the-air firmware update. Firmware is written over USB only.
 - Parts of a board that the relay does not need (for example LoRa and GNSS on the SenseCAP MeshTracker X1).
 
@@ -117,6 +118,8 @@ Main use cases:
 | FR-204 | If a connected downstream device does not subscribe to heart rate within a set time (downstream subscription timeout), the device **must** disconnect it and advertise again, so a stray scanner app cannot block the bike computer.                           |
 | FR-205 | The device **must** expose the Heart Rate Control Point (`0x2A39`) and forward "Reset Energy Expended" to upstream when upstream supports it. Writes that are invalid or cannot be forwarded are rejected with the standard error codes (design, section 3.4). |
 | FR-206 | The device name **should** let the rider tell several units apart in the bike computer's sensor list: `Gregar.io HRM` and the last four hex digits of the address.                                                                                             |
+| FR-207 | On boards that can measure the battery, the device **should** report the battery level in percent through the standard Battery Service (`0x180F`), so the bike computer can show it.                                                                           |
+| FR-208 | The device **should** expose the standard Device Information Service (`0x180A`) with the manufacturer, model, firmware and hardware revision, so the installed firmware can be read from the bike computer or a phone.                                         |
 
 ### 4.3 Upstream (phone side)
 
@@ -254,7 +257,6 @@ A supported board may have no reset button, a battery that cannot be removed, an
 | ID    | Issue                                                                                                                                                                                                                       |
 |-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | OI-02 | Battery life target (NFR-401).                                                                                                                                                                                              |
-| OI-03 | Whether to add Device Information, Battery and Body Sensor Location services.                                                                                                                                               |
 | OI-04 | Whether to add pairing and bonding later, and how to handle larger notifications then.                                                                                                                                      |
 | OI-05 | How to choose among several upstream candidates (first found, or strongest signal).                                                                                                                                         |
 | OI-06 | Whether to use vibration on boards that have it.                                                                                                                                                                            |
