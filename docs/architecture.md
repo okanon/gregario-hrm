@@ -320,6 +320,7 @@ gregario-hrm/
 ├── west.yml                      Pins nRF Connect SDK v3.4.3
 ├── docs/                         Requirements and design documents
 │   ├── peers.md                  Reference peers: phone apps and bike computers seen in tests
+│   ├── melodies.md               How to replace the power on, power off and low battery melodies
 │   └── boards/                   One document per board, board matrix, template
 ├── .github/
 │   ├── workflows/pipeline.yml    Build, notices check, release

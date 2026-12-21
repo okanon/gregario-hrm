@@ -189,19 +189,19 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 
 ### 3.3 GATT service
 
-| Service / characteristic                | UUID     | Properties  | Behavior                                          |
-|-----------------------------------------|----------|-------------|---------------------------------------------------|
-| Heart Rate Service                      | `0x180D` | Primary     |                                                   |
-| ↳ Heart Rate Measurement                | `0x2A37` | Notify      | Measurements from upstream, unchanged (section 5) |
-| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write  | Downstream enables notifications here             |
-| ↳ Heart Rate Control Point              | `0x2A39` | Write       | Always present; see 3.4                           |
-| Battery Service                         | `0x180F` | Primary     | Boards with battery measurement only (FR-207)     |
-| ↳ Battery Level                         | `0x2A19` | Read/Notify | Percentage left until the cut-off (7.3)           |
-| Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                              |
-| ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                       |
-| ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                   |
-| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`           |
-| ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`   |
+| Service / characteristic                | UUID     | Properties  | Behavior                                                                                |
+|-----------------------------------------|----------|-------------|-----------------------------------------------------------------------------------------|
+| Heart Rate Service                      | `0x180D` | Primary     |                                                                                         |
+| ↳ Heart Rate Measurement                | `0x2A37` | Notify      | Measurements from upstream, unchanged; no-contact notifications are dropped (section 5) |
+| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write  | Downstream enables notifications here                                                   |
+| ↳ Heart Rate Control Point              | `0x2A39` | Write       | Always present; see 3.4                                                                 |
+| Battery Service                         | `0x180F` | Primary     | Boards with battery measurement only (FR-207)                                           |
+| ↳ Battery Level                         | `0x2A19` | Read/Notify | Percentage left until the cut-off (7.3)                                                 |
+| Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                                                                    |
+| ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                                                             |
+| ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                                                         |
+| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`                                                 |
+| ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`                                         |
 
 - The Heart Rate Service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
 - One downstream at a time (FR-203). A second downstream cannot connect because advertising is stopped.
@@ -333,22 +333,23 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 On a ride the device is in a pocket or a bag, so the buzzer is the main way to learn the state without looking. Only a few sounds are used, because few can be told apart in wind noise.
 
-| Event                                                                                   | Sound *(initial)*                        | Status      | Notes                                                                                                                                                                               |
-|-----------------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Power on (power up, wake from System OFF, reset by hardware)                            | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                   |
-| Power off                                                                               | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                    |
-| Relay started (first heart rate notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                                                                                  |
-| Heart rate lost (no heart rate notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                       |
-| Heart rate back                                                                         | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                          |
-| Low battery (below the warning threshold, 7.3)                                          | Three 200 ms tones at about 1 kHz        | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md)) |
-| Double click accepted                                                                   | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                                                                                     |
-| Mute turned off (triple click)                                                          | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                            |
+| Event                                                                                   | Sound *(initial)*                                         | Status      | Notes                                                                                                                                                                                       |
+|-----------------------------------------------------------------------------------------|-----------------------------------------------------------|-------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Power on (power up, wake from System OFF, reset by hardware)                            | Rising arpeggio C7–E7–G7–C8, about 0.4 s                  | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                           |
+| Power off (button, auto power off)                                                      | Falling arpeggio G7–E7–C7, about 0.45 s                   | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                            |
+| Power off at low battery cut-off (7.3)                                                  | Three 200 ms tones at about 1 kHz (the low battery sound) | Implemented | Replaces the power off tone, so that an empty battery can be told from a normal power off. Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md)) |
+| Relay started (first heart rate notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz                              | Implemented | The most important one: tells the rider it works before riding off                                                                                                                          |
+| Heart rate lost (no heart rate notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz                                | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                               |
+| Heart rate back                                                                         | One 120 ms tone at 3.1 kHz                                | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                                  |
+| Low battery (below the warning threshold, 7.3)                                          | Three 200 ms tones at about 1 kHz                         | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md))         |
+| Double click accepted                                                                   | 15 ms click at 4.2 kHz                                    | Implemented |                                                                                                                                                                                             |
+| Mute turned off (triple click)                                                          | One 150 ms tone at 3.1 kHz                                | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                                    |
 
 - No sound for bike computer connect and disconnect (the bike computer shows it) or for `HOLDING` (it happens at every stop).
 - Warnings differ by length and count rather than pitch (FR-405).
 - When a sound is requested while another plays, the higher priority wins: low battery > heart rate lost > relay started > heart rate back > mute turned off > click. A lower priority request during a higher one is dropped.
-- Power on and power off tones are not part of this queue. The power off tone first stops any other sound in progress.
-- Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. The power on and power off tones are not muted *(initial, D-05)*.
+- Power on and power off tones, including the low battery power off, are not part of this queue. A power off tone first stops any other sound in progress.
+- Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. The power on and power off tones, including the low battery power off, are not muted *(initial, D-05)*.
 - *(Open)* The buzzer may be much louder near its resonance. A test mode that steps through 2.0–4.5 kHz will find the best frequency for warnings.
 
 ### 6.4 Vibration
@@ -448,7 +449,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Advertising interval (fast / slow)      | 100 ms / 1 s            | 3.1     |
 | Scan interval and window                | 100 ms / 50 ms          | 4.3     |
 | Fast advertising period                 | 30 s                    | 3.1     |
-| Click decision time                     | 300–400 ms              | 6.1     |
+| Click decision time                     | 350 ms                  | 6.1     |
 | Heart rate lost warning: first / repeat | 30 s / 1 min            | 6.3     |
 | Low battery warning threshold           | 3.6 V *(initial, D-06)* | 7.3     |
 | Low battery cut-off                     | 3.5 V (fixed by FR-504) | 7.3     |

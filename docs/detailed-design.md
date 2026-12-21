@@ -295,7 +295,7 @@ sequenceDiagram
 
 - A link failure before the subscription is told apart from a peer without HRS: when discovery or subscription ends, `relay_wq` checks that the link is still connected (`bt_conn_get_info()`); a link lost on its own while `CONNECTING` counts too, whichever event comes first. `gatt_dm` reports a lost link as "service not found" or as an error, so the result alone cannot tell. The last failing address is kept; a second failure of the same address in a row adds it to the skip list, a successful subscription clears it.
 - A small array of 8 entries of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
-- The address of the last peer that had HRS is kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
+- *(Not implemented, D-09.)* The address of the last peer that had HRS would be kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
 - Stage 2 finding (MeshTracker X1, 2026-12-18): the iPhone advertised with a new random address each time the same HR app was stopped and started again, so the last known address rarely matches. The preference is not implemented; D-09 decides whether to drop it or use another key.
 
 ### 8.3 Connecting, discovery, subscription
@@ -519,13 +519,14 @@ At every stage:
 
 ## 15. Open issues
 
-| ID   | Issue                                                                                                          |
-|------|----------------------------------------------------------------------------------------------------------------|
-| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                        |
-| D-08 | Transmit power: `CONFIG_BT_CTLR_TX_PWR_*` is expected to be enough (12.1); confirm on hardware in stage 1 or 2 |
-| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts    |
-| D-10 | Battery measurement details: sample count, interval, invalid limits (11.5)                                     |
-| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                           |
-| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                          |
+| ID   | Issue                                                                                                                                                                                         |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                                                                                                       |
+| D-08 | Transmit power: 0 dBm (`CONFIG_BT_CTLR_TX_PWR_*`, 12.1) worked on the desk in stages 1–6; confirm on real rides in stage 7                                                                    |
+| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts                                                                                   |
+| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                                                                                          |
+| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                                                                                         |
+| D-13 | A phone found about 50 ms after the bike computer connects can fail with "failed to establish" twice and is then skipped for 60 s (8.2); a double click recovers (MeshTracker X1, 2026-12-20) |
+| D-14 | A link lost during discovery is recorded in the diagnostics with reason `0x00` instead of the real reason, because the close finds the link already gone (`-ENOTCONN`) (log only)             |
 
 Open issues D-01 to D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
