@@ -295,7 +295,7 @@ sequenceDiagram
 
 - A link failure before the subscription is told apart from a peer without HRS: when discovery or subscription ends, `relay_wq` checks that the link is still connected (`bt_conn_get_info()`); a link lost on its own while `CONNECTING` counts too, whichever event comes first. `gatt_dm` reports a lost link as "service not found" or as an error, so the result alone cannot tell. The last failing address is kept; a second failure of the same address in a row adds it to the skip list, a successful subscription clears it.
 - A small array of 8 entries of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
-- The address of the last peer that had HRS is kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
+- *(Not implemented, D-09.)* The address of the last peer that had HRS would be kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
 - Stage 2 finding (MeshTracker X1, 2026-12-18): the iPhone advertised with a new random address each time the same HR app was stopped and started again, so the last known address rarely matches. The preference is not implemented; D-09 decides whether to drop it or use another key.
 
 ### 8.3 Connecting, discovery, subscription

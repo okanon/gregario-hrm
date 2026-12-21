@@ -189,19 +189,19 @@ The heart rate sounds (6.3) follow a *relay session*, not the state, because the
 
 ### 3.3 GATT service
 
-| Service / characteristic                | UUID     | Properties  | Behavior                                          |
-|-----------------------------------------|----------|-------------|---------------------------------------------------|
-| Heart Rate Service                      | `0x180D` | Primary     |                                                   |
-| ↳ Heart Rate Measurement                | `0x2A37` | Notify      | Measurements from upstream, unchanged (section 5) |
-| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write  | Downstream enables notifications here             |
-| ↳ Heart Rate Control Point              | `0x2A39` | Write       | Always present; see 3.4                           |
-| Battery Service                         | `0x180F` | Primary     | Boards with battery measurement only (FR-207)     |
-| ↳ Battery Level                         | `0x2A19` | Read/Notify | Percentage left until the cut-off (7.3)           |
-| Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                              |
-| ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                       |
-| ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                   |
-| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`           |
-| ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`   |
+| Service / characteristic                | UUID     | Properties  | Behavior                                                                                |
+|-----------------------------------------|----------|-------------|-----------------------------------------------------------------------------------------|
+| Heart Rate Service                      | `0x180D` | Primary     |                                                                                         |
+| ↳ Heart Rate Measurement                | `0x2A37` | Notify      | Measurements from upstream, unchanged; no-contact notifications are dropped (section 5) |
+| ↳ ↳ Client Characteristic Configuration | `0x2902` | Read/Write  | Downstream enables notifications here                                                   |
+| ↳ Heart Rate Control Point              | `0x2A39` | Write       | Always present; see 3.4                                                                 |
+| Battery Service                         | `0x180F` | Primary     | Boards with battery measurement only (FR-207)                                           |
+| ↳ Battery Level                         | `0x2A19` | Read/Notify | Percentage left until the cut-off (7.3)                                                 |
+| Device Information Service              | `0x180A` | Primary     | Every board (FR-208)                                                                    |
+| ↳ Manufacturer Name String              | `0x2A29` | Read        | `Gregar.io`                                                                             |
+| ↳ Model Number String                   | `0x2A24` | Read        | `Gregar.io HRM`                                                                         |
+| ↳ Firmware Revision String              | `0x2A26` | Read        | Firmware version, for example `0.3.0+0`                                                 |
+| ↳ Hardware Revision String              | `0x2A27` | Read        | Zephyr board name, for example `meshtracker_x1`                                         |
 
 - The Heart Rate Service is defined by the application, not by the SDK's HRS helper, because the helper sends only a heart rate value with fixed flags.
 - One downstream at a time (FR-203). A second downstream cannot connect because advertising is stopped.
