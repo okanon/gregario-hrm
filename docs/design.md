@@ -309,7 +309,7 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 | Hold 3 s and release | Red LED while waiting for release, power off tone (section 7.1)      |
 | Hold 3 s on USB      | Bootloader's DFU indication                                          |
 
-- The number of clicks is decided 350 ms *(initial, D-02)* after the last release; a press longer than 0.6 s is a hold and cancels the count. A rescan therefore does not start on the second press of an intended triple click.
+- The number of clicks is decided 350 ms (checked on the MeshTracker X1, also with gloves) after the last release; a press longer than 0.6 s is a hold and cancels the count. A rescan therefore does not start on the second press of an intended triple click.
 - Ease of use with gloves is checked on hardware.
 
 ### 6.2 LED
@@ -463,7 +463,6 @@ The configuration symbols are listed in the [detailed design](detailed-design.md
 | ID   | Issue                                                                                                                  |
 |------|------------------------------------------------------------------------------------------------------------------------|
 | D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3)                     |
-| D-02 | Click decision time (6.1)                                                                                              |
 | D-03 | Buzzer frequency for warnings (6.3)                                                                                    |
 | D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                                             |
 | D-05 | Whether mute also silences the power off tone (6.3)                                                                    |
