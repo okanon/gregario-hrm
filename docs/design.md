@@ -301,13 +301,13 @@ What real phone apps send, as observed on hardware, is recorded in [reference pe
 
 The actions and their conditions are defined in the [requirements, 4.4](requirements.md#44-user-interface). This table adds the feedback.
 
-| Action               | Feedback                                                             |
-|----------------------|----------------------------------------------------------------------|
-| Short press (off)    | Power on tone                                                        |
-| Double click         | Two quick blue blinks, click sound; then manual rescan (section 2.2) |
-| Triple click         | Three quick blue blinks; a short tone only when unmuting (FR-407)    |
-| Hold 3 s and release | Red LED while waiting for release, power off tone (section 7.1)      |
-| Hold 3 s on USB      | Bootloader's DFU indication                                          |
+| Action               | Feedback                                                            |
+|----------------------|---------------------------------------------------------------------|
+| Short press (off)    | Power on tone                                                       |
+| Double click         | Two quick blue blinks, short beep; then manual rescan (section 2.2) |
+| Triple click         | Three quick blue blinks; a short tone only when unmuting (FR-407)   |
+| Hold 3 s and release | Red LED while waiting for release, power off tone (section 7.1)     |
+| Hold 3 s on USB      | Bootloader's DFU indication                                         |
 
 - The number of clicks is decided 350 ms (checked on the MeshTracker X1, also with gloves) after the last release; a press longer than 0.6 s is a hold and cancels the count. A rescan therefore does not start on the second press of an intended triple click.
 - Ease of use with gloves is checked on hardware.
@@ -342,12 +342,12 @@ On a ride the device is in a pocket or a bag, so the buzzer is the main way to l
 | Heart rate lost (no heart rate notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz                                | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                               |
 | Heart rate back                                                                         | One 120 ms tone at 3.1 kHz                                | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                                  |
 | Low battery (below the warning threshold, 7.3)                                          | Three 200 ms tones at about 1 kHz                         | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md))         |
-| Double click accepted                                                                   | 15 ms click at 4.2 kHz                                    | Implemented |                                                                                                                                                                                             |
+| Double click accepted                                                                   | One 15 ms beep at 4.2 kHz                                 | Implemented |                                                                                                                                                                                             |
 | Mute turned off (triple click)                                                          | One 150 ms tone at 3.1 kHz                                | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                                    |
 
 - No sound for bike computer connect and disconnect (the bike computer shows it) or for `HOLDING` (it happens at every stop).
 - Warnings differ by length and count rather than pitch (FR-405).
-- When a sound is requested while another plays, the higher priority wins: low battery > heart rate lost > relay started > heart rate back > mute turned off > click. A lower priority request during a higher one is dropped.
+- When a sound is requested while another plays, the higher priority wins: low battery > heart rate lost > relay started > heart rate back > mute turned off > rescan beep. A lower priority request during a higher one is dropped.
 - Power on and power off tones, including the low battery power off, are not part of this queue. A power off tone first stops any other sound in progress.
 - Mute (triple click) silences the event sounds. It is cleared at power off and is not stored, to avoid writing to flash. The power on and power off tones, including the low battery power off, are not muted *(initial, D-05)*.
 - *(Open)* The buzzer may be much louder near its resonance. A test mode that steps through 2.0–4.5 kHz will find the best frequency for warnings.
