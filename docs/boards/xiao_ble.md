@@ -56,10 +56,11 @@ None.
 
 ## Hardware checks
 
-| Date       | Firmware  | What was checked                                                                              | Result |
-|------------|-----------|-----------------------------------------------------------------------------------------------|--------|
-| 2026-12-15 | mtu_probe | Upstream only with AirHRM on iPhone (passive scan, connect, subscribe). Downstream not tested | OK     |
-| —          | blinky    | Application at `0x27000`; watchdog inheritance across software reset                          | OK     |
+| Date       | Firmware  | What was checked                                                                                                                                                                                                                 | Result |
+|------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|
+| 2026-12-15 | mtu_probe | Upstream only with AirHRM on iPhone (passive scan, connect, subscribe). Downstream not tested                                                                                                                                    | OK     |
+| —          | blinky    | Application at `0x27000`; watchdog inheritance across software reset                                                                                                                                                             | OK     |
+| 2026-12-21 | `fbd7687` | Persistent storage: first start erased old data in `storage_partition` (684 ms, `storage erased`); after reset and after writing new firmware `storage ok` without erasing; DFU by 1200 bps; relay with AirHRM and the BSC100Max | OK     |
 
 Upstream behavior seen in these checks (AirHRM) is in [reference peers](../peers.md).
 
