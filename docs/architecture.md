@@ -348,7 +348,7 @@ flowchart TD
 ```
 
 - A board definition taken from another project is added to the SBOM as an extra component.
-- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.2.0 on <board>`) and matches the release tag (`v0.2.0`).
+- The firmware version is in `app/VERSION` (Zephyr's application version file). It is logged at start (`gregario-hrm 0.2.1 on <board>`) and matches the release tag (`v0.2.1`).
 - Development happens in the Dev Container (`.devcontainer/`). The container has no access to devices. Writing firmware is done by a person on the host.
 - *(Planned)* CI checks every board's build, because a bad image on a board without a debug port cannot be fixed with a debugger. A failed check fails the build:
     - every UF2 block lies in the accepted range (NFR-106);
