@@ -293,7 +293,7 @@ sequenceDiagram
 
 ### 8.2 Skip list and preference
 
-- A link failure before the subscription is told apart from a peer without HRS: when discovery or subscription ends, `relay_wq` checks that the link is still connected (`bt_conn_get_info()`); a link lost on its own while `CONNECTING` counts too, whichever event comes first. `gatt_dm` reports a lost link as "service not found" or as an error, so the result alone cannot tell. The last failing address is kept; a second failure of the same address in a row adds it to the skip list, a successful subscription clears it.
+- A link failure before the subscription is told apart from a peer without HRS: when discovery or subscription ends, `relay_wq` checks that the link is still connected (`bt_conn_get_info()`); a link lost on its own while `CONNECTING` counts too, whichever event comes first. `gatt_dm` reports a lost link as "service not found" or as an error, so the result alone cannot tell. The last failing address and its count of failures in a row are kept. Below `CONFIG_APP_UP_LINK_FAIL_SKIP_COUNT` the next scan waits `CONFIG_APP_UP_LINK_RETRY_MS`, doubled for each further failure (`scan_retry_work`); at the count the address goes to the skip list and the next scan starts at once. A successful subscription, a manual rescan or the end of scanning clears the count and the wait. Assumed cause, not confirmed: right after the bike computer connects, its discovery and parameter updates take most of the radio time, so the first packets of the new upstream link are missed (`0x3E`); retrying at once fails the same way.
 - A small array of 8 entries of `{bt_addr_le_t addr; int64_t until;}`. Entries expire after 60 s. When full, the oldest entry is replaced.
 - *(Not implemented, D-09.)* The address of the last peer that had HRS would be kept for the current power cycle and preferred when seen again *(proposed: a candidate with that address is accepted even if another candidate came first within the same scan window)*.
 - Stage 2 finding (MeshTracker X1, 2026-12-18): the iPhone advertised with a new random address each time the same HR app was stopped and started again, so the last known address rarely matches. The preference is not implemented; D-09 decides whether to drop it or use another key.
@@ -461,6 +461,8 @@ Defaults are the initial values in the [design, section 9](design.md#9-tunable-v
 | `CONFIG_APP_UP_SUPERVISION_TIMEOUT_MS`                     | Upstream supervision timeout                                                        |
 | `CONFIG_APP_UP_RSSI_MIN_DBM`                               | Candidate signal threshold                                                          |
 | `CONFIG_APP_UP_CONNECT_TIMEOUT_MS`                         | Connecting timeout                                                                  |
+| `CONFIG_APP_UP_LINK_RETRY_MS`                              | Wait after a link failure                                                           |
+| `CONFIG_APP_UP_LINK_FAIL_SKIP_COUNT`                       | Link failures in a row before a skip                                                |
 | `CONFIG_APP_UP_SKIP_MS`                                    | Skip time for a failed candidate                                                    |
 | `CONFIG_APP_DOWN_SUBSCRIBE_TIMEOUT_MS`                     | Downstream subscription timeout                                                     |
 | `CONFIG_APP_HOLD_MS`                                       | Hold time                                                                           |
@@ -519,14 +521,13 @@ At every stage:
 
 ## 15. Open issues
 
-| ID   | Issue                                                                                                                                                                                         |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                                                                                                       |
-| D-08 | Transmit power: 0 dBm (`CONFIG_BT_CTLR_TX_PWR_*`, 12.1) worked on the desk in stages 1–6; confirm on real rides in stage 7                                                                    |
-| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts                                                                                   |
-| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                                                                                          |
-| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                                                                                         |
-| D-13 | A phone found about 50 ms after the bike computer connects can fail with "failed to establish" twice and is then skipped for 60 s (8.2); a double click recovers (MeshTracker X1, 2026-12-20) |
-| D-14 | A link lost during discovery is recorded in the diagnostics with reason `0x00` instead of the real reason, because the close finds the link already gone (`-ENOTCONN`) (log only)             |
+| ID   | Issue                                                                                                                                                                             |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| D-07 | Watchdog feed depends on `relay_wq` liveness (11.2); changes `safety.c`                                                                                                           |
+| D-08 | Transmit power: 0 dBm (`CONFIG_BT_CTLR_TX_PWR_*`, 12.1) worked on the desk in stages 1–6; confirm on real rides in stage 7                                                        |
+| D-09 | Preference rule for the last known upstream address (8.2); the iPhone address changes when the app restarts                                                                       |
+| D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                                                                              |
+| D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                                                                             |
+| D-14 | A link lost during discovery is recorded in the diagnostics with reason `0x00` instead of the real reason, because the close finds the link already gone (`-ENOTCONN`) (log only) |
 
 Open issues D-01 to D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
