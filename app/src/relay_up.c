@@ -96,7 +96,9 @@ static void up_close_reason(uint8_t reason)
 	up_closing = true;
 	err = bt_conn_disconnect(up_conn, reason);
 	if (err) {
-		/* -ENOTCONN: already gone, no callback follows. */
+		/* -ENOTCONN: already gone. Its disconnect event may still be
+		 * queued; up_conn_gone() then ignores it, so the reason is
+		 * logged as 0x00. */
 		if (err == -ENOTCONN) {
 			LOG_DBG("upstream already disconnected");
 		} else {
@@ -191,7 +193,9 @@ void up_conn_gone(struct bt_conn *conn, uint8_t reason)
 	diag_disconnected(DIAG_LINK_UP, reason);
 
 	/* Lost by itself before the subscription: count it as a link
-	 * failure, whichever of the events came first. */
+	 * failure, with the reason from the disconnect event. A discovery
+	 * or subscription result that finds the link gone leaves it to
+	 * this event. */
 	if (!up_closing && relay_state_get() == RELAY_CONNECTING) {
 		up_link_failed("before subscribing", reason);
 	}
@@ -279,10 +283,12 @@ void up_on_discovered(struct bt_conn *conn, int err, const struct upstream_hrs *
 	}
 
 	/* A link lost during discovery also ends it, reported as "not
-	 * found" or as an error: that is not the peer lacking HRS. */
+	 * found" or as an error: that is not the peer lacking HRS. The
+	 * disconnect event, queued behind this one, carries the reason and
+	 * counts the failure in up_conn_gone(); if it never comes (event
+	 * queue full), the connecting timeout cleans up. */
 	if (!up_link_alive()) {
-		up_link_failed("during discovery", 0);
-		up_close();
+		LOG_DBG("upstream link lost during discovery");
 		return;
 	}
 
@@ -313,8 +319,8 @@ void up_on_subscribed(struct bt_conn *conn, int err)
 	}
 
 	if (err && !up_link_alive()) {
-		up_link_failed("during subscription", err);
-		up_close();
+		/* As in up_on_discovered(): the disconnect event follows. */
+		LOG_DBG("upstream link lost during subscription");
 		return;
 	}
 	if (err) {
