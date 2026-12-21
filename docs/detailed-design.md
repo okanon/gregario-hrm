@@ -11,7 +11,7 @@ This document describes how the firmware is built inside: source files and inter
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off, and the Battery and Device Information services (FR-207, FR-208): the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag` and `battery` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off, the Battery and Device Information services (FR-207, FR-208), and persistent storage: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag`, `battery` and `storage` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -38,7 +38,8 @@ app/
     ├── button.c/h          Click counting                            (exists)
     ├── ui.c/h              LED patterns, sound requests, mute        (exists)
     ├── diag.c/h            Counters, periodic log                    (exists)
-    └── battery.c/h         Battery measurement, Battery Service      (exists)
+    ├── battery.c/h         Battery measurement, Battery Service      (exists)
+    └── storage.c/h         Persistent storage (settings, NVS)        (exists)
 ```
 
 Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier: Apache-2.0`. Comments in code are in English.
@@ -358,6 +359,7 @@ for (;;) {
 }
 ```
 
+- Before the loop, `main()` calls `storage_init()` and then `safety_poll()` once, before the power on tone and before Bluetooth starts: the first start after another firmware erases `storage_partition` (about 0.7 s, 11.6).
 - The watchdog is fed only in `safety_poll()`. Nothing else feeds it.
 - `safety.c` and its Kconfig (`CONFIG_WATCHDOG`, `CONFIG_RESET_ON_FATAL_ERROR`, `CONFIG_REBOOT`, `CONFIG_UART_LINE_CTRL`) are not changed by the relay work.
 
@@ -416,6 +418,19 @@ flowchart TD
 - Charger pins are never touched.
 - Battery Service (`CONFIG_APP_BAS`, FR-207): selected by default when the board has `vbatt`, and then needs a node with compatible `gregario-hrm,battery` (binding in `app/dts/bindings/`, built on Zephyr's `battery.yaml`) whose `ocv-capacity-table-0` gives the voltage at 0 %, 10 %, …, 100 % (a `BUILD_ASSERT` in `battery.c`). Each valid reading is turned into a charge with `battery_soc_lookup()` (`zephyr/drivers/sensor/battery.h`) and scaled so that the charge at `CONFIG_APP_BATT_CUTOFF_MV` is 0 % and the top of the curve 100 % (a cut-off at or above the top, in test builds, gives 100 % above it and 0 % otherwise). The percentage is kept for `battery_percent()` and the heartbeat (`batt=4316mV(99%)`), and given to `bt_bas_set_battery_level()` when it changed, at most once per 60 s even while rechecks run every 10 s. That call notifies every subscribed peer (normally the bike computer; the phone could subscribe too) from the system work queue, where Zephyr does not wait for an ATT buffer; a failure is logged and the next reading tries again. Since a link that stops acknowledging is dropped by its supervision timeout (32 s at most) within 60 s, at most one battery notification per link holds an ATT buffer (section 6).
 
+### 11.6 Storage
+
+- `storage_partition` (`0xEC000`–`0xF4000`, 32 KiB in the SoC flash, architecture 4.1) is owned by the Zephyr settings subsystem with the NVS backend. Bluetooth stores nothing there (`CONFIG_BT_SETTINGS` not set, asserted in `storage.c`); with pairing later (OI-04) its keys would go to the same settings.
+- Application values are settings keys under `hrm/` (none yet).
+- `settings_subsys_init()` succeeds only once per boot, so `storage_init()` checks the partition before it:
+    1. An erased partition is new.
+    2. Otherwise a temporary NVS instance with the same geometry as the settings backend (8 sectors of 4 KiB) mounts it, only to read the format mark: NVS ID 1, magic `GHRM` and a format version. No mark, another version, or a failed mount: the data is another firmware's (Meshtastic on the X1), and the partition is erased. Mounting such data may already rewrite parts of it; it is erased next anyway.
+    3. `settings_subsys_init()`; on an error the partition is erased once and the call is tried again (a failed call leaves the subsystem uninitialized).
+    4. The mark is written through the settings NVS instance (`settings_storage_get()`) if it is missing, so the next start does not erase again. Settings uses NVS IDs from `0x8000`, so ID 1 never collides.
+- On any error the firmware runs without storage until the next start (`storage off(<err>)` in the start log); it never stops the boot. Raising the format version erases the data at the next start.
+- The start log shows `storage new`, `storage ok`, `storage erased` or `storage off(<err>)`. Erasing logs its duration: 684 ms for 32 KiB on both boards.
+- Up to the first watchdog feed the worst case is about 2.1 s (a repair while mounting other data, the erase, and a second erase after a failed init), within the 4 s timeout.
+
 ## 12. Configuration
 
 ### 12.1 Zephyr and NCS options
@@ -438,6 +453,9 @@ flowchart TD
 | `CONFIG_BT_ATT_TX_COUNT`                                     | 7                                   | ATT buffers shared by both links: 2 heart rate and 2 battery notifications (1 per link) in flight at most, 3 left for requests and responses (section 6)                       |
 | `CONFIG_BT_PRIVACY`                                          | n                                   | Fixed address (FR-202)                                                                                                                                                         |
 | `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                               | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)                  |
+| `CONFIG_FLASH`, `CONFIG_FLASH_MAP`, `CONFIG_NVS`             | y                                   | Persistent storage (11.6)                                                                                                                                                      |
+| `CONFIG_SETTINGS`, `CONFIG_SETTINGS_NVS`                     | y                                   | Persistent storage in `storage_partition` (11.6)                                                                                                                               |
+| `CONFIG_NVS_LOG_LEVEL_WRN`                                   | y                                   | NVS logs its layout at every mount otherwise                                                                                                                                   |
 | `CONFIG_BT_SETTINGS`                                         | not set                             | No bonding                                                                                                                                                                     |
 | `CONFIG_BT_DIS`                                              | y                                   | Device Information Service (FR-208): manufacturer `Gregar.io`, model `Gregar.io HRM`, firmware revision from `app/VERSION`, hardware revision `$(BOARD)` (`app/Kconfig`)       |
 | `CONFIG_BT_DIS_PNP`                                          | n                                   | No PnP ID: there is no assigned vendor ID to report                                                                                                                            |
@@ -491,7 +509,7 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 | Resource            | Budget                                                                           | Now                                |
 |---------------------|----------------------------------------------------------------------------------|------------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 242,564 B, 30.1 % (X1, 2026-12-21) |
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 256,552 B, 31.8 % (X1, 2026-12-21) |
 | `relay_wq` stack    | Measured, start 2048 bytes                                                       | 2048, not measured (D-11)          |
 | Connection slots    | 2                                                                                | 2                                  |
 | Forwarding queue    | 8 × 21 bytes                                                                     | 8 × 21 bytes                       |

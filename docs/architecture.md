@@ -13,7 +13,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), and the Battery and Device Information services. Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), the Battery and Device Information services, and persistent storage (`storage.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -141,7 +141,7 @@ The layout is the same on every board (2.1).
 | SoftDevice S140 7.x            | `0x001000`–`0x027000`           | 152 KiB | Never. Zephyr does not use it; only its area is kept                                                             |
 | Application (`code_partition`) | `0x027000`–`0x0EC000`           | 788 KiB | UF2, below `0x0EA000` only                                                                                       |
 | ↳ Bootloader app data reserve  | `0x0EA000`–`0x0F4000` (overlap) | 40 KiB  | Not by UF2 (the bootloader rejects it). Covers the last 8 KiB of `code_partition` and all of `storage_partition` |
-| Storage (`storage_partition`)  | `0x0EC000`–`0x0F4000`           | 32 KiB  | Firmware at run time through flash_area *(planned)*                                                              |
+| Storage (`storage_partition`)  | `0x0EC000`–`0x0F4000`           | 32 KiB  | Settings (NVS) at run time through flash_area (`storage.c`)                                                      |
 | UF2 bootloader                 | `0x0F4000`–`0x100000`           | 48 KiB  | Never                                                                                                            |
 | UICR                           | `0x10001000`–                   | —       | Only the items the board definition sets (listed in each board document)                                         |
 
@@ -149,7 +149,7 @@ Address ranges are written as start (inclusive) to end (exclusive).
 
 - The application starts at `0x27000`, after the SoftDevice area that the bootloader expects. BLE uses the SoftDevice Controller, which is linked into the application.
 - `code_partition` in devicetree is 8 KiB larger than what the bootloader accepts over UF2. The partition is not changed. Instead, every UF2 block must be below `0x0EA000` (NFR-106), and the application must stay at or below 75 % of `code_partition`, about 591 KiB (NFR-107). The current application is about 50 KiB.
-- The storage partition may hold data from a previous firmware. Anything that uses it must erase it first or cope with invalid data.
+- The storage partition may hold data from a previous firmware. `storage.c` checks it for its own format mark at start and erases it otherwise (detailed design, 11.6).
 
 ### 4.2 Boot flow
 
@@ -170,7 +170,7 @@ flowchart TD
         s0["POST_KERNEL 0: safety.c<br/>start WDT, read reset cause, button"]
         s1["POST_KERNEL 1: power.c<br/>switch off unused parts"]
         cdc["USB CDC ACM console"]
-        main["main(): main loop"]
+        main["main(): storage check, then main loop"]
         pk --> s0 --> s1 --> cdc --> main
     end
 ```
@@ -230,6 +230,7 @@ flowchart TB
 | `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists |
 | `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists |
 | `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists |
+| `storage.c/h`    | Persistent storage in `storage_partition` (settings with NVS), check of its format at start      | Exists |
 
 The behavior of each module is in the [design](design.md).
 

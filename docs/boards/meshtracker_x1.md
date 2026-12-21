@@ -69,7 +69,7 @@ Pressing the button while USB is already connected does not reset the chip. The 
 ## Known issues and constraints
 
 - **Inherited watchdog**: when written from Meshtastic, the firmware may inherit Meshtastic's 90 s watchdog (paused while the CPU sleeps) until the next watchdog reset or full power loss. During that time the 4 s timeout does not apply. The log shows `wdt=inherited(90000ms,...)`.
-- **Storage partition**: still holds Meshtastic data. Erase it before first use, or accept invalid data.
+- **Storage partition**: Meshtastic data in `storage_partition` is erased at the first start of a firmware with persistent storage (detailed design, 11.6). After going back to Meshtastic, its own settings start from scratch (not checked).
 - **UF2 range**: the Meshtastic build 2.6.3 uses `0xE0000`–`0xEA000` as scratch space while updating itself. An application reaching that area would be invalidated by a bootloader update (no effect below about 740 KiB).
 - **Log gaps**: USB serial logs sometimes miss lines. This is the CDC ACM buffer dropping output, not a reset.
 - **No schematic**: Seeed does not publish the schematic (asked Seeed support, 2026-12-16). Pin roles come from ZephCore, Meshtastic and the public block diagram, and are cross-checked between them; values not found there (for example the battery divider's resistors) are unknown. Pins whose role is not certain, such as the charger status lines, are not used.
@@ -124,6 +124,7 @@ Behavior of the phone apps and the bike computer seen in these checks is in [ref
 | 2026-12-21 | `3cceb6b`                                  | Upstream link failed twice right after connecting (`failed to establish`, about 0.5 s after `upstream connected`): logged and counted as `0x3e` (was `0x00`); retried after 1 s and 2 s, relaying again at the third attempt about 5 s later (before the fix: skipped for 60 s at the second failure) | OK                                                          |
 | 2026-12-21 | `3cceb6b`                                  | Heart rate lost sound after the phone app closed (`0x13`): 30 s after the last forwarded notification; LED blue while scanning, yellow in `NO_SIGNAL`                                                                                                                                                 | OK                                                          |
 | 2026-12-21 | v0.3.1 (`98ada99`)                         | Release build (`v0.3.1-98ada9978486`) checked on hardware after the version change                                                                                                                                                                                                                    | OK                                                          |
+| 2026-12-21 | `fbd7687`                                  | Persistent storage: first start erased the Meshtastic data in `storage_partition` (684 ms, no watchdog reset, `storage erased`); after power off and USB wake `storage ok` without erasing; DFU by button and 1200 bps; relay                                                                         | OK                                                          |
 
 ## References
 
