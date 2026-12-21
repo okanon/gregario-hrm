@@ -266,23 +266,23 @@ static void player_shut_down(void)
 #define NO_TONE_RESETREAS \
 	(POWER_RESETREAS_DOG_Msk | POWER_RESETREAS_SREQ_Msk | POWER_RESETREAS_LOCKUP_Msk)
 
-void buzzer_power_on(void)
+void buzzer_power_on(bool muted)
 {
 	/* Read and cleared once at boot by safety.c. */
 	uint32_t reas = safety_reset_reason();
 
-	if (reas & NO_TONE_RESETREAS) {
+	if (muted || (reas & NO_TONE_RESETREAS)) {
 		return;
 	}
 	play(melody_power_on, ARRAY_SIZE(melody_power_on), MELODY_ON_MAX_MS);
 }
 
-void buzzer_power_off(bool low_battery)
+void buzzer_power_off(bool low_battery, bool muted)
 {
 	player_shut_down();
 	if (low_battery) {
 		play(melody_low_battery, ARRAY_SIZE(melody_low_battery), MELODY_OFF_MAX_MS);
-	} else {
+	} else if (!muted) {
 		play(melody_power_off, ARRAY_SIZE(melody_power_off), MELODY_OFF_MAX_MS);
 	}
 }
@@ -296,13 +296,15 @@ void buzzer_request(const struct buzzer_tone *tones, size_t count, uint8_t prio)
 	ARG_UNUSED(prio);
 }
 
-void buzzer_power_on(void)
+void buzzer_power_on(bool muted)
 {
+	ARG_UNUSED(muted);
 }
 
-void buzzer_power_off(bool low_battery)
+void buzzer_power_off(bool low_battery, bool muted)
 {
 	ARG_UNUSED(low_battery);
+	ARG_UNUSED(muted);
 }
 
 #endif

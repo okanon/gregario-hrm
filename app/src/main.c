@@ -111,7 +111,7 @@ int main(void)
 	button_init();
 	diag_init();
 	battery_init();
-	buzzer_power_on();
+	buzzer_power_on(ui_muted());
 
 	LOG_INF("gregario-hrm %s on %s, reset reason 0x%08x, storage %s", APP_VERSION_STRING,
 	        CONFIG_BOARD_TARGET, safety_reset_reason(), storage_status());

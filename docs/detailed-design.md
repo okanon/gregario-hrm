@@ -57,8 +57,8 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `safety`     | `void safety_enter_dfu(void)`                                                               | Any thread                         | Writes `0x57` to GPREGRET and reboots. Does not return                                                                                                           |
 | `power`      | `enum power_state power_poll(bool waiting_for_bike)`                                        | Main loop                          | Button and auto power off (`waiting_for_bike`: relay in `ADVERTISING`); returns `POWER_OFF_PENDING` while waiting for release; does not return once powering off |
 | `relay`      | `int relay_shutdown(k_timeout_t timeout)`                                                   | `power`, main thread only          | Disconnect both links (reason `0x15`) and wait for both to be released, up to `timeout`; nothing restarts. Never on `relay_wq` (it would wait for itself)        |
-| `buzzer`     | `void buzzer_power_on(void)`                                                                | `main()`                           | Blocks for the tone (about 0.4 s)                                                                                                                                |
-| `buzzer`     | `void buzzer_power_off(bool low_battery)`                                                   | `power.c`                          | Stops other sounds, blocks for the power off or low battery melody (at most 2.5 s)                                                                               |
+| `buzzer`     | `void buzzer_power_on(bool muted)`                                                          | `main()`                           | Blocks for the tone (about 0.4 s); nothing when muted                                                                                                            |
+| `buzzer`     | `void buzzer_power_off(bool low_battery, bool muted)`                                       | `power.c`                          | Stops other sounds, blocks for the power off or low battery melody (at most 2.5 s); no power off melody when muted                                               |
 | `power`      | `void power_request_off(enum power_off_reason)`                                             | Any thread (`battery`)             | Ask for power off (low battery): sets an atomic flag that `power_poll()` acts on; dropped on USB power                                                           |
 | `battery`    | `void battery_init(void)`, `battery_shutdown(void)`                                         | `main()`; `power.c`                | Start measuring; stop for good before System OFF                                                                                                                 |
 | `battery`    | `int battery_mv(void)`, `battery_mv_on_battery(uint32_t *age_s)`, `bool battery_low(void)`  | Any thread (`main`, `ui`)          | Last reading, last reading without USB power, warning state                                                                                                      |
@@ -84,6 +84,9 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `ui`         | `void ui_init(void)`, `ui_update(enum relay_state, enum power_state)`                       | `main()`; main loop                | LED pattern for the state                                                                                                                                        |
 | `ui`         | `void ui_feedback(uint8_t count)`, `bool ui_mute_toggle(void)`, `bool ui_muted(void)`       | `button`                           | Button feedback (blue blinks), mute                                                                                                                              |
 | `ui`         | `void ui_sound(enum ui_sound)`                                                              | Any thread                         | Request an event sound; mute applied here                                                                                                                        |
+| `storage`    | `void storage_init(void)`, `bool storage_ready(void)`, `storage_status(void)`               | `main()`; any thread               | Check of `storage_partition` and settings at start (11.6)                                                                                                        |
+| `storage`    | `int storage_load(const char *key, void *buf, size_t len)`                                  | `ui_init()`                        | Settings keys under `hrm/`; `-ENODEV` without storage                                                                                                            |
+| `storage`    | `int storage_save(const char *key, const void *buf, size_t len)`                            | `ui` (main thread)                 | Writes flash; call only when the value changes                                                                                                                   |
 | `buzzer`     | `void buzzer_request(tones, count, prio)`                                                   | `ui`                               | Play tones in the background on the system work queue; priority applied here                                                                                     |
 
 Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
@@ -412,7 +415,7 @@ flowchart TD
 - The board describes the divider as a `voltage-divider` node `vbatt` (architecture, 2.2): ADC channel, resistor values and the switch (`power-gpios`). `battery.c` reads it with `VOLTAGE_DIVIDER_DT_SPEC_GET()` and `voltage_divider_scale_dt()` (`zephyr/drivers/adc/voltage_divider.h`), so the ratio is never in application code. Several samples are taken and averaged.
 - Readings below 0.5 V or at 5 V and above are ignored.
 - Warning (below `CONFIG_APP_BATT_WARN_MV`) and cut-off (at or below `CONFIG_APP_BATT_CUTOFF_MV`) need several consecutive readings: after the first low reading, measure again every 10 s (`BATT_RECHECK_MS`); 3 low readings in a row (`BATT_CONFIRM_COUNT`) decide, one reading above starts over and returns to 60 s. Failed or invalid readings neither count nor start over. On USB power nothing is decided and the counts and the warning are cleared at the next reading (so the warning can stay up to 60 s after plugging in); the count restarts on unplugging.
-- The warning is the atomic `battery_low()`. `ui` plays the low battery sound on its rising edge (mute applies) and adds a red flash every 10 s, at least 300 ms away from a state flash, so the sound and the LED need no call from `battery`.
+- The warning is the atomic `battery_low()`. `ui` plays the low battery sound on its rising edge (also when muted) and adds a red flash every 10 s, at least 300 ms away from a state flash, so the sound and the LED need no call from `battery`.
 - The heartbeat logs `low=0/1`; the decisions are logged at once (`battery low: ...`, `battery empty: ..., powering off`, `USB power, low battery warning cleared`).
 - Cut-off calls `power_request_off(POWER_OFF_LOW_BATTERY)` once; `battery` never powers off by itself. Boards without `sw0` ignore the request (no button to power on again).
 - Charger pins are never touched.
@@ -421,7 +424,8 @@ flowchart TD
 ### 11.6 Storage
 
 - `storage_partition` (`0xEC000`–`0xF4000`, 32 KiB in the SoC flash, architecture 4.1) is owned by the Zephyr settings subsystem with the NVS backend. Bluetooth stores nothing there (`CONFIG_BT_SETTINGS` not set, asserted in `storage.c`); with pairing later (OI-04) its keys would go to the same settings.
-- Application values are settings keys under `hrm/` (none yet).
+- Application values are settings keys under `hrm/`, read and written with `storage_load()` and `storage_save()`:
+    - `hrm/mute`: one byte, 1 when muted. Read in `ui_init()`; written by `ui_mute_toggle()` only when mute changes, from the main thread (a few ms, about 0.1 s when NVS erases a sector). If it cannot be written, mute still applies until power off.
 - `settings_subsys_init()` succeeds only once per boot, so `storage_init()` checks the partition before it:
     1. An erased partition is new.
     2. Otherwise a temporary NVS instance with the same geometry as the settings backend (8 sectors of 4 KiB) mounts it, only to read the format mark: NVS ID 1, magic `GHRM` and a format version. No mark, another version, or a failed mount: the data is another firmware's (Meshtastic on the X1), and the partition is erased. Mounting such data may already rewrite parts of it; it is erased next anyway.
@@ -509,7 +513,7 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 | Resource            | Budget                                                                           | Now                                |
 |---------------------|----------------------------------------------------------------------------------|------------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 256,552 B, 31.8 % (X1, 2026-12-21) |
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 257,136 B, 31.9 % (X1, 2026-12-21) |
 | `relay_wq` stack    | Measured, start 2048 bytes                                                       | 2048, not measured (D-11)          |
 | Connection slots    | 2                                                                                | 2                                  |
 | Forwarding queue    | 8 × 21 bytes                                                                     | 8 × 21 bytes                       |
@@ -547,4 +551,4 @@ At every stage:
 | D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                       |
 | D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                      |
 
-Open issues D-01, D-04, D-05 and D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
+Open issues D-01, D-04 and D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).

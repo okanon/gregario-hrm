@@ -15,7 +15,12 @@
 #include "power.h"
 #include "relay.h"
 
-/** Configure the LEDs (off). Call once from main() before the main loop. */
+/**
+ * Configure the LEDs (off) and read the stored mute. When muted, blink
+ * blue 3 times (as after the triple click) so that a start without the
+ * power on tone is not mistaken for a fault. Call once from main() after
+ * storage_init() and before the main loop.
+ */
 void ui_init(void);
 
 /**
@@ -32,10 +37,19 @@ void ui_update(enum relay_state rs, enum power_state ps);
  */
 void ui_feedback(uint8_t count);
 
-/** Toggle mute (cleared at power off, not stored). @return true if muted. */
+/**
+ * Toggle mute and store it, so that it lasts across power off (D-05). Call
+ * from the main thread: writing flash may block for about 0.1 s. If it
+ * cannot be stored, mute still applies until power off.
+ * @return true if muted.
+ */
 bool ui_mute_toggle(void);
 
-/** Whether event sounds are muted. Safe from any thread. */
+/**
+ * Whether sounds are muted: the event sounds except UI_SOUND_UNMUTE and
+ * UI_SOUND_LOW_BATTERY, and the power on and power off tones except the
+ * low battery power off. Safe from any thread.
+ */
 bool ui_muted(void);
 
 /* Event sounds (docs/design.md 6.3), in priority order: a sound replaces a
@@ -50,9 +64,9 @@ enum ui_sound {
 };
 
 /**
- * Play an event sound unless muted (UI_SOUND_UNMUTE always plays). Never
- * blocks; safe from any thread. Power on and power off tones are not event
- * sounds (buzzer.h).
+ * Play an event sound unless muted (UI_SOUND_UNMUTE and
+ * UI_SOUND_LOW_BATTERY always play). Never blocks; safe from any thread.
+ * Power on and power off tones are not event sounds (buzzer.h).
  */
 void ui_sound(enum ui_sound sound);
 

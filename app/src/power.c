@@ -20,6 +20,7 @@
 #include "power.h"
 #include "relay.h"
 #include "safety.h"
+#include "ui.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
@@ -170,7 +171,7 @@ static FUNC_NORETURN void power_off(bool low_battery)
 	safety_poll();
 
 	/* Before the rails go off: the buzzer runs from the sensor rail. */
-	buzzer_power_off(low_battery);
+	buzzer_power_off(low_battery, ui_muted());
 
 	/* No measurement may switch the battery divider on after this. */
 	battery_shutdown();

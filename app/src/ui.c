@@ -14,7 +14,9 @@
 #include "battery.h"
 #include "buzzer.h"
 #include "safety.h"
+#include "storage.h"
 
+#include <errno.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
@@ -103,6 +105,8 @@ static const struct pattern *current;
 /* Remaining on/off steps of a button feedback; ui_update() leaves the
  * LEDs alone while it is not 0. Changed by the feedback timer. */
 static atomic_t feedback_steps;
+/* 1 when muted; stored as MUTE_KEY (one byte, 0 or 1). */
+#define MUTE_KEY "hrm/mute"
 static atomic_t muted;
 static int64_t last_flash;
 static int64_t last_low_flash;
@@ -189,6 +193,17 @@ void ui_init(void)
 			LOG_WRN("LED channel %d unavailable", i);
 		}
 	}
+
+	uint8_t stored = 0;
+	int len = storage_load(MUTE_KEY, &stored, sizeof(stored));
+
+	if (len == sizeof(stored) && stored == 1) {
+		atomic_set(&muted, 1);
+		LOG_INF("muted (stored)");
+		ui_feedback(3);
+	} else if (len < 0 && len != -ENODEV) {
+		LOG_WRN("mute not read (%d)", len);
+	}
 }
 
 void ui_feedback(uint8_t count)
@@ -209,7 +224,13 @@ void ui_feedback(uint8_t count)
 bool ui_mute_toggle(void)
 {
 	/* atomic_xor() returns the old value. */
-	return (atomic_xor(&muted, 1) & 1) == 0;
+	uint8_t now = (atomic_xor(&muted, 1) & 1) ? 0 : 1;
+	int err = storage_save(MUTE_KEY, &now, sizeof(now));
+
+	if (err) {
+		LOG_WRN("mute not stored (%d), lasts until power off", err);
+	}
+	return now == 1;
 }
 
 bool ui_muted(void)
@@ -265,7 +286,9 @@ void ui_sound(enum ui_sound sound)
 	if (sound <= 0 || sound >= ARRAY_SIZE(sounds) || sounds[sound].tones == NULL) {
 		return;
 	}
-	if (ui_muted() && sound != UI_SOUND_UNMUTE) {
+	/* The low battery warning plays even when muted: the rider must know
+	 * that the device will switch off soon (D-05). */
+	if (ui_muted() && sound != UI_SOUND_UNMUTE && sound != UI_SOUND_LOW_BATTERY) {
 		LOG_DBG("sound %s muted", sounds[sound].name);
 		return;
 	}

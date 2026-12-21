@@ -36,17 +36,20 @@ struct buzzer_tone {
  * reset. Not after a watchdog reset, a soft reset or a CPU lockup (from
  * safety_reset_reason()).
  *
- * Blocks for about 0.4 s; call once from main() before the main loop.
+ * Nothing is played when muted is true (mute stored across power off,
+ * D-05). Blocks for about 0.4 s; call once from main() before the main
+ * loop.
  */
-void buzzer_power_on(void);
+void buzzer_power_on(bool muted);
 
 /**
  * Stop any other sound for good and play the power off melody, or the low
- * battery melody when low_battery is true. Blocks for the melody (at most
- * 2.5 s); called from the power off sequence before the rails are switched
- * off.
+ * battery melody when low_battery is true. When muted is true the power
+ * off melody is skipped; the low battery melody always plays, so that the
+ * rider knows why it switched off. Blocks for the melody (at most 2.5 s);
+ * called from the power off sequence before the rails are switched off.
  */
-void buzzer_power_off(bool low_battery);
+void buzzer_power_off(bool low_battery, bool muted);
 
 /**
  * Play tones in the background, on the system work queue; never blocks.
