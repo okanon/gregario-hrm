@@ -11,6 +11,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Design](design.md)                   | Externally visible behavior: modules, states, BLE behavior, UI                  |
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
+| [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
 Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, and battery handling (`battery.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
@@ -318,6 +319,7 @@ gregario-hrm/
 ├── zephyr/module.yml             Makes this repository a Zephyr module (board_root)
 ├── west.yml                      Pins nRF Connect SDK v3.4.3
 ├── docs/                         Requirements and design documents
+│   ├── peers.md                  Reference peers: phone apps and bike computers seen in tests
 │   └── boards/                   One document per board, board matrix, template
 ├── .github/
 │   ├── workflows/pipeline.yml    Build, notices check, release

@@ -9,8 +9,9 @@ This document describes how the firmware is built inside: source files and inter
 | [Design](design.md)             | Externally visible behavior: modules, states, BLE behavior, UI                  |
 | Detailed design (this document) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
+| [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-20. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag` and `battery` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag` and `battery` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -73,7 +74,7 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `downstream` | `int downstream_init(void)`, `downstream_adv_start(bool fast)`, `downstream_adv_stop(void)` | `relay_wq`                         | HRS attribute lookup, advertising                                                                                                                                |
 | `downstream` | `bool downstream_subscribed(struct bt_conn *conn)`                                          | `relay_wq`                         | Notifications enabled on that connection                                                                                                                         |
 | `downstream` | `int downstream_notify(conn, data, len, void *user_data)`                                   | `relay_wq`                         | Notify on the held downstream connection, with a completion callback                                                                                             |
-| `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of notifications sent (LED flash)                                                                                             |
+| `relay`      | `void relay_rescan(void)`, `uint32_t relay_sent_count(void)`                                | `button`; `ui`                     | Post a manual rescan event; number of heart rate notifications sent (LED flash)                                                                                  |
 | `diag`       | `void diag_init(void)`                                                                      | `main()`                           | Start the counter log, every `DIAG_PERIOD_MS` (60 s) on the system work queue                                                                                    |
 | `diag`       | `void diag_count(enum diag_counter)`, `uint32_t diag_get(enum diag_counter)`                | Any thread                         | Atomic counters of section 8 of the design                                                                                                                       |
 | `diag`       | `void diag_send_error(int err)`, `diag_disconnected(enum diag_link, uint8_t reason)`        | Any thread (`relay_wq` today)      | Send errors by value (4 values, then "other"); disconnections per link with the last reason                                                                      |
@@ -193,7 +194,9 @@ flowchart TD
 flowchart TD
     rx["Upstream notify callback<br/>(BT RX thread)"] --> nul{"data == NULL?"}
     nul -- "yes (unsubscribed)" --> stop["Return BT_GATT_ITER_STOP,<br/>queue nothing"]
-    nul -- no --> len1{"Length ≤ 20<br/>(buffer size)?"}
+    nul -- no --> nc{"No-contact<br/>(flags & 0x06 == 0x04)?"}
+    nc -- "yes, dropped by default" --> drop5["Drop, count 'no contact'"]
+    nc -- "no, or forwarded by option" --> len1{"Length ≤ 20<br/>(buffer size)?"}
     len1 -- no --> drop0["Drop, count 'too long'"]
     len1 -- yes --> chk1{"Downstream connected<br/>and subscribed?"}
     chk1 -- no --> drop1["Drop, count 'no downstream'"]
@@ -218,6 +221,7 @@ flowchart TD
 ```
 
 - **Unsubscribe**: Zephyr calls the notify callback once with `data == NULL` and length 0 when the subscription is removed, including when upstream disconnects (`subsys/bluetooth/host/gatt.c`). The callback checks this first and returns `BT_GATT_ITER_STOP` without queueing anything.
+- **No-contact notifications** (FR-107, [design, 5](design.md#5-forwarding)): the callback tests the sensor contact bits of the first byte (`flags & 0x06 == 0x04`: supported, not detected; an empty notification is not one). By default such a notification is counted as `DIAG_DROP_NO_CONTACT` and dropped before the other checks. With `CONFIG_APP_FORWARD_NO_CONTACT=y` it goes on like any other and is not counted. In both cases it does not update `last_rx`, and after a successful send `relay_wq` tests the same bits again and does not call `relay_session_sent()`, so it neither starts a session nor flashes the LED.
 - **Item**: `struct fwd_item { uint8_t len; uint8_t data[20]; }`. 20 bytes is the largest notification at ATT MTU 23.
 - **Two length checks**: the callback drops data longer than the buffer (20 bytes); the sender drops an item longer than the downstream ATT MTU − 3. With the MTU capped at 23 (C-04) neither should trigger; both stay so that a later MTU change cannot truncate data. Both count as "too long".
 - **Queue overflow**: the callback does `k_msgq_put(K_NO_WAIT)`; on `-ENOMSG` it removes one item with `k_msgq_get(K_NO_WAIT)` and puts again. The callback never waits.
@@ -232,10 +236,10 @@ flowchart TD
 - **Target**: always the held `down_conn`, never `NULL`. With `NULL`, a phone that subscribed to the device's own HRS would receive the data too.
 - **Attribute**: the 0x2A37 attribute is found once at start with `bt_gatt_find_by_uuid()` and kept, instead of indexing the service array.
 - **Flush**: on any disconnect, `relay_wq` purges `fwd_q`, clears the slot and cancels the 20 ms retry work. A retry left pending would otherwise run on the next connection.
-- **No-signal time**: each upstream notification stores `k_uptime_get()` in an atomic `last_rx`. On entering `RELAYING` (from `CONNECTING` or `HOLDING`), `relay_wq` sets `last_rx` to the current time, so the 1 s check cannot fall into `NO_SIGNAL` at once.
-- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last notification sent downstream), `lost_warnings` (0, 1 or 2) and `back_pending`. The same 1 s check work runs while downstream is connected, in every state:
-    - first successful send with `session_active == false`: set it, request "relay started";
-    - successful send with `back_pending`: request "heart rate back", clear `back_pending` and `lost_warnings`;
+- **No-signal time**: each upstream heart rate notification (not a no-contact one) stores `k_uptime_get()` in an atomic `last_rx`. On entering `RELAYING` (from `CONNECTING` or `HOLDING`), `relay_wq` sets `last_rx` to the current time, so the 1 s check cannot fall into `NO_SIGNAL` at once.
+- **Relay session** ([design, 2.4](design.md#24-relay-session)): `relay_wq` keeps `session_active`, `last_sent` (time of the last heart rate notification sent downstream), `lost_warnings` (0, 1 or 2) and `back_pending`. The same 1 s check work runs while downstream is connected, in every state:
+    - first successful send of a heart rate notification with `session_active == false`: set it, request "relay started";
+    - successful send of a heart rate notification with `back_pending`: request "heart rate back", clear `back_pending` and `lost_warnings`;
     - `session_active` and `now − last_sent` ≥ 30 s with `lost_warnings == 0`, or ≥ 90 s with `lost_warnings == 1`: request "heart rate lost", increment `lost_warnings`, set `back_pending`;
     - manual rescan during a session: keep the session, set `last_sent` to the current time, clear `lost_warnings`, set `back_pending`;
     - entering `ADVERTISING`: clear `session_active`, `lost_warnings` and `back_pending`;
@@ -445,30 +449,31 @@ flowchart TD
 
 Defaults are the initial values in the [design, section 9](design.md#9-tunable-values), so a tuned value is changed in one place. Options still marked *(planned)* do not exist yet; their names may change. Values that are not in the design: `CONFIG_APP_RELAY_WQ_STACK_SIZE` starts at 2048 (section 3), and `CONFIG_APP_CLICK_DECIDE_MS` takes 350 from the design's 300–400 ms range.
 
-| Option                                                     | Design value                                             |
-|------------------------------------------------------------|----------------------------------------------------------|
-| `CONFIG_APP_UP_CONN_INTERVAL_MIN_MS`                       | Upstream connection interval                             |
-| `CONFIG_APP_UP_CONN_INTERVAL_MAX_MS`                       | Upstream connection interval                             |
-| `CONFIG_APP_UP_SUPERVISION_TIMEOUT_MS`                     | Upstream supervision timeout                             |
-| `CONFIG_APP_UP_RSSI_MIN_DBM`                               | Candidate signal threshold                               |
-| `CONFIG_APP_UP_CONNECT_TIMEOUT_MS`                         | Connecting timeout                                       |
-| `CONFIG_APP_UP_SKIP_MS`                                    | Skip time for a failed candidate                         |
-| `CONFIG_APP_DOWN_SUBSCRIBE_TIMEOUT_MS`                     | Downstream subscription timeout                          |
-| `CONFIG_APP_HOLD_MS`                                       | Hold time                                                |
-| `CONFIG_APP_NO_SIGNAL_MS`                                  | No-signal time                                           |
-| `CONFIG_APP_AUTO_OFF_MIN`                                  | Auto power off                                           |
-| `CONFIG_APP_FWD_QUEUE_LEN`                                 | Forwarding queue size                                    |
-| `CONFIG_APP_ADV_FAST_MS`, `_SLOW_MS`                       | Advertising intervals                                    |
-| `CONFIG_APP_ADV_FAST_PERIOD_S`                             | Fast advertising period                                  |
-| `CONFIG_APP_SCAN_INTERVAL_MS`, `CONFIG_APP_SCAN_WINDOW_MS` | Scan interval and window                                 |
-| `CONFIG_APP_CLICK_DECIDE_MS`                               | Click decision time                                      |
-| `CONFIG_APP_NO_SIGNAL_WARN_S`                              | Heart rate lost sound: first                             |
-| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S`                       | Heart rate lost sound: repeat                            |
-| `CONFIG_APP_BATT_WARN_MV`                                  | Low battery warning threshold                            |
-| `CONFIG_APP_BATT_CUTOFF_MV`                                | Low battery cut-off (FR-504; only test builds change it) |
-| `CONFIG_APP_RELAY_WQ_STACK_SIZE`                           | `relay_wq` stack                                         |
-| `CONFIG_APP_LOG_LEVEL`, `CONFIG_APP_LOG_SOURCE_WIDTH`      | Not in the design (12.1)                                 |
-| `CONFIG_APP_MELODY_FILE`                                   | Not in the design (11.3)                                 |
+| Option                                                     | Design value                                                                        |
+|------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| `CONFIG_APP_UP_CONN_INTERVAL_MIN_MS`                       | Upstream connection interval                                                        |
+| `CONFIG_APP_UP_CONN_INTERVAL_MAX_MS`                       | Upstream connection interval                                                        |
+| `CONFIG_APP_UP_SUPERVISION_TIMEOUT_MS`                     | Upstream supervision timeout                                                        |
+| `CONFIG_APP_UP_RSSI_MIN_DBM`                               | Candidate signal threshold                                                          |
+| `CONFIG_APP_UP_CONNECT_TIMEOUT_MS`                         | Connecting timeout                                                                  |
+| `CONFIG_APP_UP_SKIP_MS`                                    | Skip time for a failed candidate                                                    |
+| `CONFIG_APP_DOWN_SUBSCRIBE_TIMEOUT_MS`                     | Downstream subscription timeout                                                     |
+| `CONFIG_APP_HOLD_MS`                                       | Hold time                                                                           |
+| `CONFIG_APP_NO_SIGNAL_MS`                                  | No-signal time                                                                      |
+| `CONFIG_APP_AUTO_OFF_MIN`                                  | Auto power off                                                                      |
+| `CONFIG_APP_FWD_QUEUE_LEN`                                 | Forwarding queue size                                                               |
+| `CONFIG_APP_ADV_FAST_MS`, `_SLOW_MS`                       | Advertising intervals                                                               |
+| `CONFIG_APP_ADV_FAST_PERIOD_S`                             | Fast advertising period                                                             |
+| `CONFIG_APP_SCAN_INTERVAL_MS`, `CONFIG_APP_SCAN_WINDOW_MS` | Scan interval and window                                                            |
+| `CONFIG_APP_CLICK_DECIDE_MS`                               | Click decision time                                                                 |
+| `CONFIG_APP_NO_SIGNAL_WARN_S`                              | Heart rate lost sound: first                                                        |
+| `CONFIG_APP_NO_SIGNAL_WARN_REPEAT_S`                       | Heart rate lost sound: repeat                                                       |
+| `CONFIG_APP_BATT_WARN_MV`                                  | Low battery warning threshold                                                       |
+| `CONFIG_APP_BATT_CUTOFF_MV`                                | Low battery cut-off (FR-504; only test builds change it)                            |
+| `CONFIG_APP_RELAY_WQ_STACK_SIZE`                           | `relay_wq` stack                                                                    |
+| `CONFIG_APP_LOG_LEVEL`, `CONFIG_APP_LOG_SOURCE_WIDTH`      | Not in the design (12.1)                                                            |
+| `CONFIG_APP_MELODY_FILE`                                   | Not in the design (11.3)                                                            |
+| `CONFIG_APP_FORWARD_NO_CONTACT`                            | No-contact notifications forwarded instead of dropped (design 5, FR-107); default n |
 
 ### 12.3 Checked in CI *(planned)*
 

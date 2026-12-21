@@ -75,11 +75,7 @@ Pressing the button while USB is already connected does not reset the chip. The 
 - **No schematic**: Seeed does not publish the schematic (asked Seeed support, 2026-12-16). Pin roles come from ZephCore, Meshtastic and the public block diagram, and are cross-checked between them; values not found there (for example the battery divider's resistors) are unknown. Pins whose role is not certain, such as the charger status lines, are not used.
 - **No hang tests**: tests that hang the firmware on purpose are not run on this board. To check a watchdog reset here, stop only the feed while keeping DFU detection running, and agree on it first.
 
-Observed with the reference peers (2026-12-18, not caused by this board):
-
-- BSC100Max: while powering off, it disconnects (`0x13`), reconnects within 1 s and subscribes, then drops a few seconds later (`0x08`). The relay goes `HOLDING` → `RELAYING` → `HOLDING`; this is accepted as is (suppressing it was considered and not done).
-- BSC100Max: after about 90 s without heart rate, it showed 0 for a long time even though notifications were sent again and it stayed connected and subscribed; it recovered by itself (OI-08).
-- AirHRM: the first notification after subscribing can be `04 64` (sensor contact not detected, 100 bpm); it is forwarded unchanged.
+Behavior of the phone apps and the bike computer seen in these checks is in [reference peers](../peers.md).
 
 ## Hardware checks
 
@@ -119,6 +115,7 @@ Observed with the reference peers (2026-12-18, not caused by this board):
 | 2026-12-20 | Stage 6 B (test build, warning 4.4 V)      | Started on battery: warning after 3 readings (21 s), sound once, red flash every 10 s, heartbeat `low=1`; USB plugged in: warning cleared at the next reading (17 s later)                                                                                                                        | OK                                                          |
 | 2026-12-20 | Stage 6 B (test build, cut-off 4.4 V)      | Not on USB power; on battery: low battery melody played to the end, then power off; button press powers on; no watchdog reset                                                                                                                                                                     | OK                                                          |
 | 2026-12-20 | Stage 5 (`0297845`, full check)            | Safety net (watchdog log, DFU by button and 1200 bps), relay with AirHRM and HeartCast, `NO_SIGNAL` and `HOLDING`, rescan, LED patterns including cyan until the first notification, sounds including "heart rate lost" after a rescan, mute, power off by button and auto power off, battery log | OK                                                          |
+| 2026-12-21 | `5857e09`                                  | AirHRM without a heart rate source (`04 64` about every second): no "relay started" sound, `RELAYING` → `NO_SIGNAL` after 15 s, `stats rx 59 sent 0 ... no-contact 59`; the BSC100Max shows 0 instead of 100                                                                                      | OK                                                          |
 
 ## References
 

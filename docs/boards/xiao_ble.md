@@ -61,13 +61,7 @@ None.
 | 2026-12-15 | mtu_probe | Upstream only with AirHRM on iPhone (passive scan, connect, subscribe). Downstream not tested | OK     |
 | —          | blinky    | Application at `0x27000`; watchdog inheritance across software reset                          | OK     |
 
-### Observed upstream behavior (AirHRM, 2026-12-15)
-
-- iPhone did not request an MTU exchange; the ATT MTU stayed 23.
-- Notifications about once a second, 2 bytes, flags `0x06` (8-bit heart rate, sensor contact detected). No RR intervals and no Energy Expended.
-- While the app was not measuring, connecting and subscribing worked but no notifications came.
-- The app advertised HRS sometimes in the 16-bit UUID list and sometimes in the Apple overflow area (the overflow area while not measuring).
-- With the app in the background, scanning and reconnecting from scratch worked, and notifications came right after subscribing.
+Upstream behavior seen in these checks (AirHRM) is in [reference peers](../peers.md).
 
 ## References
 

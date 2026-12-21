@@ -26,6 +26,7 @@ The data is forwarded unchanged. Gregar.io HRM is built on Zephyr RTOS (nRF Conn
 ## Compatibility
 
 The tables list combinations that have been tried. Anything not listed is untested, not unsupported.
+What the tested phone apps and bike computers were seen to do is in [docs/peers.md](docs/peers.md).
 Reports of other combinations are welcome via [issues](https://github.com/okanon/gregario-hrm/issues) or pull requests.
 
 Status: **Works** — tested end to end; **Partial** — works with limitations (see notes); **Not working**; **Not tested yet**.

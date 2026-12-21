@@ -9,6 +9,7 @@ This document describes how Gregar.io HRM behaves as seen from outside: the rela
 | Design (this document)                | Externally visible behavior: modules, states, BLE behavior, UI                  |
 | [Detailed design](detailed-design.md) | Internals: threads, data flow, error handling, configuration                    |
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
+| [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
 Status: draft, 2026-12-21. The relay, the LED patterns, button clicks, event sounds and diagnostics are implemented, and so are Bluetooth shutdown at power off, auto power off and battery handling (measurement, warning and cut-off). Values marked *(initial)* are starting points to be tuned on hardware; all of them are build-time options (NFR-503, listed in section 9).
 
@@ -42,7 +43,7 @@ flowchart LR
 
 - The device looks like an ordinary BLE heart rate sensor to the bike computer.
 - One upstream (phone) and one downstream (bike computer). Upstream is looked for only while downstream is connected (FR-301).
-- Each HRM notification from upstream is sent downstream unchanged (FR-101).
+- Each HRM notification from upstream is sent downstream unchanged (FR-101), except a no-contact notification (sensor contact supported but not detected), which is dropped by default (FR-107, section 5).
 
 ### 1.1 Modules
 
@@ -62,14 +63,14 @@ flowchart LR
 
 ### 2.1 States
 
-| State         | Meaning                                                 | Downstream                 | Upstream                                         |
-|---------------|---------------------------------------------------------|----------------------------|--------------------------------------------------|
-| `ADVERTISING` | Waiting for a bike computer                             | Advertising                | Nothing                                          |
-| `SCANNING`    | Bike computer connected; looking for the phone          | Connected, not advertising | Scanning                                         |
-| `CONNECTING`  | Connecting to a candidate, discovering, subscribing     | Connected                  | Connecting                                       |
-| `RELAYING`    | Forwarding heart rate                                   | Connected                  | Subscribed, notifications arriving               |
-| `NO_SIGNAL`   | Connected on both sides, but notifications have stopped | Connected                  | Subscribed, no notification for 15 s *(initial)* |
-| `HOLDING`     | Bike computer gone; keeping the phone for a while       | Advertising                | Subscribed, notifications dropped                |
+| State         | Meaning                                             | Downstream                 | Upstream                                                    |
+|---------------|-----------------------------------------------------|----------------------------|-------------------------------------------------------------|
+| `ADVERTISING` | Waiting for a bike computer                         | Advertising                | Nothing                                                     |
+| `SCANNING`    | Bike computer connected; looking for the phone      | Connected, not advertising | Scanning                                                    |
+| `CONNECTING`  | Connecting to a candidate, discovering, subscribing | Connected                  | Connecting                                                  |
+| `RELAYING`    | Forwarding heart rate                               | Connected                  | Subscribed, heart rate notifications arriving               |
+| `NO_SIGNAL`   | Connected on both sides, but heart rate has stopped | Connected                  | Subscribed, no heart rate notification for 15 s *(initial)* |
+| `HOLDING`     | Bike computer gone; keeping the phone for a while   | Advertising                | Subscribed, notifications dropped                           |
 
 ### 2.2 Transitions
 
@@ -80,8 +81,8 @@ stateDiagram-v2
     SCANNING --> CONNECTING: candidate found
     CONNECTING --> RELAYING: subscribed
     CONNECTING --> SCANNING: no HRS / failure / 10 s timeout
-    RELAYING --> NO_SIGNAL: no notification for 15 s
-    NO_SIGNAL --> RELAYING: notification received
+    RELAYING --> NO_SIGNAL: no heart rate notification for 15 s
+    NO_SIGNAL --> RELAYING: heart rate notification received
     RELAYING --> SCANNING: upstream lost / rescan
     NO_SIGNAL --> SCANNING: upstream lost / rescan
     CONNECTING --> SCANNING: rescan
@@ -106,8 +107,8 @@ stateDiagram-v2
 | No HRS, or discovery or subscription refused while the link is up | `CONNECTING`                          | Disconnect, skip this peer for 60 s, `SCANNING`                                                     |
 | Link not established, or lost before the subscription             | `CONNECTING`                          | `SCANNING`; skip this peer for 60 s only if its previous attempt failed the same way                |
 | `CONNECTING` not finished within 10 s                             | `CONNECTING`                          | Cancel the connection, skip this peer for 60 s, `SCANNING`                                          |
-| No notification for 15 s                                          | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                               |
-| Notification received                                             | `NO_SIGNAL`                           | `RELAYING`                                                                                          |
+| No heart rate notification for 15 s                               | `RELAYING`                            | `NO_SIGNAL`. Upstream stays connected                                                               |
+| Heart rate notification received                                  | `NO_SIGNAL`                           | `RELAYING`                                                                                          |
 | Upstream lost                                                     | `RELAYING`, `NO_SIGNAL`               | `SCANNING`                                                                                          |
 | Upstream lost                                                     | `HOLDING`                             | `ADVERTISING`. Stop the hold timer; do not look for upstream                                        |
 | Downstream lost                                                   | `SCANNING`, `CONNECTING`              | `ADVERTISING`. Stop scanning or cancel the connection                                               |
@@ -124,7 +125,8 @@ Rules for every transition:
 - When either link is lost, queued measurements are dropped (FR-105).
 - `NO_SIGNAL` is for display only and never causes a disconnection (FR-106). Some apps stop notifying while they are not measuring.
 - The no-signal time is three notification intervals of the slowest app seen: HeartCast notifies about every 5 s (AirHRM about every 1 s; MeshTracker X1, 2026-12-18). One lost notification must not switch to `NO_SIGNAL`.
-- The no-signal time is measured from the last notification, or from entering `RELAYING` if none has arrived since. Entering `RELAYING` never leads straight to `NO_SIGNAL`.
+- A *heart rate notification* is any notification except a no-contact one (section 5). No-contact notifications alone end in `NO_SIGNAL`, whether they are dropped or forwarded.
+- The no-signal time is measured from the last heart rate notification, or from entering `RELAYING` if none has arrived since. Entering `RELAYING` never leads straight to `NO_SIGNAL`.
 
 ### 2.3 Typical sequence
 
@@ -153,14 +155,14 @@ sequenceDiagram
 
 The heart rate sounds (6.3) follow a *relay session*, not the state, because the upstream link can drop and come back several times during a ride.
 
-| Event                                                                                                                            | Session                                                                                                          |
-|----------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| First notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                                                            |
-| Entering `ADVERTISING` (downstream gone and upstream released)                                                                   | Session ends (no sound)                                                                                          |
-| Manual rescan during a session                                                                                                   | Session continues; the no-notification time restarts from now, and the next notification plays "heart rate back" |
-| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                 | Session continues; the no-notification time restarts from now, so no sound                                       |
-| No notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                                                       |
-| Notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                                                          |
+| Event                                                                                                                                       | Session                                                                                                                     |
+|---------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| First heart rate notification sent downstream while no session is active                                                                    | Session starts: "relay started" sound                                                                                       |
+| Entering `ADVERTISING` (downstream gone and upstream released)                                                                              | Session ends (no sound)                                                                                                     |
+| Manual rescan during a session                                                                                                              | Session continues; the no-notification time restarts from now, and the next heart rate notification plays "heart rate back" |
+| `HOLDING` → `RELAYING` (bike computer back within the hold time)                                                                            | Session continues; the no-notification time restarts from now, so no sound                                                  |
+| No heart rate notification sent for 30 s *(initial)* during a session, in any state with downstream (`NO_SIGNAL`, `SCANNING`, `CONNECTING`) | "Heart rate lost" sound, again 1 min later                                                                                  |
+| Heart rate notification sent after a "heart rate lost" sound                                                                                | "Heart rate back" sound                                                                                                     |
 
 - A short link drop that recovers within 30 s makes no sound. A long one, including the phone app quitting or the phone going out of range, gives "heart rate lost" even though the state is `SCANNING` and not `NO_SIGNAL`.
 - Reconnecting during a session never plays "relay started" again.
@@ -268,20 +270,21 @@ The body often blocks the signal on a bike (phone in a pocket, computer on the h
 
 ## 5. Forwarding
 
-| Rule                                                                                                                                                                                                                        | Requirement    |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------|
-| Each upstream notification is sent downstream once, byte for byte. Flags, heart rate format, sensor contact, Energy Expended and RR intervals are kept.                                                                     | FR-101, FR-102 |
-| Notifications are sent only to the connected bike computer, never to other peers that subscribed to the device's HRS.                                                                                                       | FR-101         |
-| A notification is dropped when no downstream is connected or downstream has not enabled notifications.                                                                                                                      | —              |
-| A notification longer than downstream can carry (ATT MTU − 3) is dropped, not truncated.                                                                                                                                    | FR-103         |
-| Up to 8 *(initial)* notifications wait to be sent. When full, the oldest one is dropped.                                                                                                                                    | FR-104         |
-| At most one notification waits in the BLE stack for downstream; a second one only if the first is not confirmed within 1 s. The rest wait in the queue above, so a stalled bike computer cannot use up the stack's buffers. | FR-104         |
-| A notification that cannot be sent because the BLE stack is out of buffers is retried a few times, then dropped.                                                                                                            | FR-104         |
-| When either link is lost, waiting notifications are dropped and pending retries cancelled.                                                                                                                                  | FR-105         |
-| The time of the last notification is kept; 15 s *(initial)* without one means `NO_SIGNAL`.                                                                                                                                  | FR-106         |
-| Every drop and send error is counted by reason (section 8).                                                                                                                                                                 | FR-603         |
+| Rule                                                                                                                                                                                                                                                                                                                                                                                                                                        | Requirement    |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------|
+| Each upstream notification is sent downstream once, byte for byte. Flags, heart rate format, sensor contact, Energy Expended and RR intervals are kept.                                                                                                                                                                                                                                                                                     | FR-101, FR-102 |
+| Notifications are sent only to the connected bike computer, never to other peers that subscribed to the device's HRS.                                                                                                                                                                                                                                                                                                                       | FR-101         |
+| A notification is dropped when no downstream is connected or downstream has not enabled notifications.                                                                                                                                                                                                                                                                                                                                      | —              |
+| A notification longer than downstream can carry (ATT MTU − 3) is dropped, not truncated.                                                                                                                                                                                                                                                                                                                                                    | FR-103         |
+| Up to 8 *(initial)* notifications wait to be sent. When full, the oldest one is dropped.                                                                                                                                                                                                                                                                                                                                                    | FR-104         |
+| At most one notification waits in the BLE stack for downstream; a second one only if the first is not confirmed within 1 s. The rest wait in the queue above, so a stalled bike computer cannot use up the stack's buffers.                                                                                                                                                                                                                 | FR-104         |
+| A notification that cannot be sent because the BLE stack is out of buffers is retried a few times, then dropped.                                                                                                                                                                                                                                                                                                                            | FR-104         |
+| When either link is lost, waiting notifications are dropped and pending retries cancelled.                                                                                                                                                                                                                                                                                                                                                  | FR-105         |
+| A no-contact notification (flags bits 1–2 = `10`: sensor contact supported but not detected, for example `04 64` from AirHRM without a heart rate source) is dropped and counted. With `CONFIG_APP_FORWARD_NO_CONTACT` it is forwarded unchanged instead. Either way it is not heart rate: it does not reset the no-signal time, start a session or flash the LED. Notifications without sensor contact support (bit 2 = 0) are heart rate. | FR-107         |
+| The time of the last heart rate notification is kept; 15 s *(initial)* without one means `NO_SIGNAL`.                                                                                                                                                                                                                                                                                                                                       | FR-106         |
+| Every drop and send error is counted by reason (section 8).                                                                                                                                                                                                                                                                                                                                                                                 | FR-603         |
 
-What real phone apps send, as observed on hardware, is recorded in the board documents (for example [XIAO nRF52840](boards/xiao_ble.md#hardware-checks)).
+What real phone apps send, as observed on hardware, is recorded in [reference peers](peers.md).
 
 ## 6. User interface
 
@@ -302,16 +305,16 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 ### 6.2 LED
 
-| State                                                            | Pattern                                                 |
-|------------------------------------------------------------------|---------------------------------------------------------|
-| `ADVERTISING`                                                    | Blue, slow blink (every 2 s)                            |
-| `SCANNING`, `CONNECTING`                                         | Blue, fast blink (every 0.5 s)                          |
-| `RELAYING`, before the first notification on a new upstream link | Cyan, fast blink (every 0.5 s)                          |
-| `RELAYING`                                                       | Green, one short flash per forwarded notification       |
-| `NO_SIGNAL`                                                      | Yellow, fast blink (every 0.5 s)                        |
-| `HOLDING`                                                        | Yellow, slow blink (every 2 s)                          |
-| Waiting for button release before power off                      | Red, steady                                             |
-| Low battery (below the warning threshold, 7.3)                   | Red short flash every 10 s, on top of the state pattern |
+| State                                                                       | Pattern                                                      |
+|-----------------------------------------------------------------------------|--------------------------------------------------------------|
+| `ADVERTISING`                                                               | Blue, slow blink (every 2 s)                                 |
+| `SCANNING`, `CONNECTING`                                                    | Blue, fast blink (every 0.5 s)                               |
+| `RELAYING`, before the first heart rate notification on a new upstream link | Cyan, fast blink (every 0.5 s)                               |
+| `RELAYING`                                                                  | Green, one short flash per forwarded heart rate notification |
+| `NO_SIGNAL`                                                                 | Yellow, fast blink (every 0.5 s)                             |
+| `HOLDING`                                                                   | Yellow, slow blink (every 2 s)                               |
+| Waiting for button release before power off                                 | Red, steady                                                  |
+| Low battery (below the warning threshold, 7.3)                              | Red short flash every 10 s, on top of the state pattern      |
 
 - White is never used: the bootloader shows white in DFU (FR-402).
 - Flashes are short (about 50 ms on) to save power (NFR-402).
@@ -321,16 +324,16 @@ The actions and their conditions are defined in the [requirements, 4.4](requirem
 
 On a ride the device is in a pocket or a bag, so the buzzer is the main way to learn the state without looking. Only a few sounds are used, because few can be told apart in wind noise.
 
-| Event                                                                        | Sound *(initial)*                        | Status      | Notes                                                                                                                                                                               |
-|------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Power on (power up, wake from System OFF, reset by hardware)                 | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                   |
-| Power off                                                                    | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                    |
-| Relay started (first notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                                                                                  |
-| Heart rate lost (no notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                       |
-| Heart rate back                                                              | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                          |
-| Low battery (below the warning threshold, 7.3)                               | Three 200 ms tones at about 1 kHz        | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md)) |
-| Double click accepted                                                        | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                                                                                     |
-| Mute turned off (triple click)                                               | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                            |
+| Event                                                                                   | Sound *(initial)*                        | Status      | Notes                                                                                                                                                                               |
+|-----------------------------------------------------------------------------------------|------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Power on (power up, wake from System OFF, reset by hardware)                            | Rising arpeggio C7–E7–G7–C8, about 0.4 s | Implemented | Not after a watchdog reset, software reset or crash (FR-403). Replaceable at build time ([melodies](melodies.md))                                                                   |
+| Power off                                                                               | Falling arpeggio G7–E7–C7, about 0.45 s  | Implemented | Played to the end before the chip turns off. Replaceable at build time ([melodies](melodies.md))                                                                                    |
+| Relay started (first heart rate notification of a session, 2.4)                         | Three 80 ms tones at 3.1 kHz             | Implemented | The most important one: tells the rider it works before riding off                                                                                                                  |
+| Heart rate lost (no heart rate notification for 30 s *(initial)* during a session, 2.4) | Two 0.4 s tones at 2.1 kHz               | Implemented | At 30 s, once more 1 min *(initial)* later, then silent; whatever the reason (no data, or upstream link lost)                                                                       |
+| Heart rate back                                                                         | One 120 ms tone at 3.1 kHz               | Implemented | Only after a "heart rate lost" sound, not after short gaps                                                                                                                          |
+| Low battery (below the warning threshold, 7.3)                                          | Three 200 ms tones at about 1 kHz        | Implemented | Once, when the warning starts (about 20 s after power on if the battery is already low). At cut-off a low battery melody replaces the power off tone (7.3, [melodies](melodies.md)) |
+| Double click accepted                                                                   | 15 ms click at 4.2 kHz                   | Implemented |                                                                                                                                                                                     |
+| Mute turned off (triple click)                                                          | One 150 ms tone at 3.1 kHz               | Implemented | No sound when mute is turned on (FR-407)                                                                                                                                            |
 
 - No sound for bike computer connect and disconnect (the bike computer shows it) or for `HOLDING` (it happens at every stop).
 - Warnings differ by length and count rather than pitch (FR-405).
@@ -393,6 +396,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Dropped: queue full        | Oldest waiting notification dropped                                                                                         |
 | Dropped: too long          | Longer than the forwarding buffer (20 bytes) or than downstream can carry (ATT MTU − 3)                                     |
 | Dropped: no downstream     | Downstream not connected or not subscribed                                                                                  |
+| Dropped: no contact        | No-contact notification (FR-107); not counted when `CONFIG_APP_FORWARD_NO_CONTACT` forwards it                              |
 | Send errors                | Total, and by error value (the first 4 values; later ones as "other")                                                       |
 | Disconnections             | For upstream and downstream, with the last HCI reason; upstream includes disconnections the relay asked for (reason `0x16`) |
 | Control Point write errors | Failed writes to upstream 0x2A39                                                                                            |
@@ -402,7 +406,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 - Example of the counter lines:
 
   ```
-  stats rx 812 sent 812 drop full 0 long 0 no-down 0 cp-err 0 evt-full 0
+  stats rx 812 sent 790 drop full 0 long 0 no-down 0 no-contact 22 cp-err 0 evt-full 0
   links up-disc 2 (last 0x13) down-disc 1 (last 0x08) send-err 3 (-5 x2, -128 x1)
   ```
 
