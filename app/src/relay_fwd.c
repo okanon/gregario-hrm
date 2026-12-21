@@ -208,7 +208,11 @@ static void send_handler(struct k_work *work)
 			char hex[HEX_STR_LEN(FWD_MAX_LEN)];
 
 			diag_count(DIAG_SENT);
-			relay_session_sent();
+			/* A forwarded no-contact notification is not heart rate
+			 * (CONFIG_APP_FORWARD_NO_CONTACT, FR-107). */
+			if (!hrm_no_contact(slot.data, slot.len)) {
+				relay_session_sent();
+			}
 			relay_hex_str(hex, sizeof(hex), slot.data, slot.len);
 			if (!first_fwd_logged) {
 				first_fwd_logged = true;
@@ -284,9 +288,21 @@ void relay_down_sent(void *gen)
 void relay_up_notify(const uint8_t *data, uint16_t len)
 {
 	struct fwd_item item;
+	bool no_contact = hrm_no_contact(data, len);
 
 	diag_count(DIAG_RX);
-	atomic_set(&last_rx, (atomic_val_t)k_uptime_get_32());
+
+	/* A no-contact notification is not heart rate (FR-107): it never
+	 * resets the no-signal time, and is dropped unless forwarded by
+	 * option. */
+	if (no_contact) {
+		if (!IS_ENABLED(CONFIG_APP_FORWARD_NO_CONTACT)) {
+			diag_count(DIAG_DROP_NO_CONTACT);
+			return;
+		}
+	} else {
+		atomic_set(&last_rx, (atomic_val_t)k_uptime_get_32());
+	}
 
 	/* First length check: the buffer size. */
 	if (len > FWD_MAX_LEN) {

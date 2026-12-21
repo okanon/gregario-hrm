@@ -23,6 +23,7 @@ enum diag_counter {
 	DIAG_DROP_FULL,    /* oldest waiting notification dropped */
 	DIAG_DROP_LONG,    /* longer than the buffer or downstream MTU - 3 */
 	DIAG_DROP_NO_DOWN, /* downstream not connected or not subscribed */
+	DIAG_DROP_NO_CONTACT, /* sensor contact not detected (FR-107) */
 	DIAG_CP_ERR,       /* failed Control Point writes to upstream */
 	DIAG_EVT_FULL,     /* Bluetooth events not handed to the relay */
 	DIAG_COUNTER_COUNT,

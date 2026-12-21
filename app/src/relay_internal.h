@@ -39,8 +39,20 @@ void relay_enter_relaying(void);
  * downstream is still here. Called by up_conn_gone() only. */
 void relay_up_released(void);
 
-/* A notification went downstream (relay session, docs/design.md 2.4). */
+/* A heart rate notification (not a no-contact one) went downstream: relay
+ * session (docs/design.md 2.4) and the count behind relay_sent_count(). */
 void relay_session_sent(void);
+
+/*
+ * Whether a 0x2A37 value is a no-contact notification (FR-107): its flags
+ * say sensor contact is supported (bit 2) but not detected (bit 1 clear),
+ * as AirHRM sends "04 64" without a heart rate source. Such a value is not
+ * heart rate. Any thread.
+ */
+static inline bool hrm_no_contact(const uint8_t *data, size_t len)
+{
+	return len >= 1 && (data[0] & 0x06) == 0x04;
+}
 
 /* "06 48 ..." for len bytes, with the terminating NUL. */
 #define HEX_STR_LEN(len) ((len) * 3 + 1)
