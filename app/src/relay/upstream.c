@@ -19,8 +19,8 @@
 #include <zephyr/logging/log.h>
 #include <bluetooth/gatt_dm.h>
 
-#include "relay.h"
-#include "upstream.h"
+#include "relay/relay.h"
+#include "relay/upstream.h"
 
 LOG_MODULE_REGISTER(upstream, CONFIG_APP_LOG_LEVEL);
 

@@ -20,7 +20,7 @@ static const struct buzzer_tone melody_power_off[] = {
 };
 ```
 
-- The default is `app/src/melodies/default.h`. Copy it to start a new one.
+- The default is `app/src/ui/melodies/default.h`. Copy it to start a new one.
 - Optionally, `melody_low_battery[]` replaces the power off melody when the battery is empty (cut-off, [design, 7.3](design.md#73-low-battery-boards-with-battery-measurement)). Define `MELODY_HAS_LOW_BATTERY` with it; without it the cut-off plays the low battery warning sound (three low tones).
 
   ```c
@@ -29,7 +29,7 @@ static const struct buzzer_tone melody_power_off[] = {
   	{ NOTE_C5, 200 }, { REST, 100 }, { NOTE_G4, 400 },
   };
   ```
-- `app/src/melodies/notes.h` defines the note names `NOTE_C4` to `NOTE_C8` (equal temperament, A4 = 440 Hz). `S` means sharp: `NOTE_CS5` is C#5. It is found from any directory.
+- `app/src/ui/melodies/notes.h` defines the note names `NOTE_C4` to `NOTE_C8` (equal temperament, A4 = 440 Hz). `S` means sharp: `NOTE_CS5` is C#5. It is found from any directory.
 - For notes on a fixed grid, `notes.h` also gives lengths from a tempo:
 
   | Macro                             | Result                                                                                       |
@@ -48,7 +48,7 @@ static const struct buzzer_tone melody_power_off[] = {
   ```
 
   Results are rounded to whole milliseconds, so a long melody drifts a little from the exact tempo.
-- Put melodies that must not be committed (for example ones copied from other works) in `app/src/melodies/local/`, which git ignores, or anywhere outside the repository. Never include them in a release.
+- Put melodies that must not be committed (for example ones copied from other works) in `app/src/ui/melodies/local/`, which git ignores, or anywhere outside the repository. Never include them in a release.
 
 ## Selecting a file
 
@@ -56,18 +56,18 @@ static const struct buzzer_tone melody_power_off[] = {
 
 ### With a configuration file (recommended for local melodies)
 
-1. Put the melody in `app/src/melodies/local/`, for example `my.h`.
-2. Create `app/src/melodies/local/melody.conf` with one line:
+1. Put the melody in `app/src/ui/melodies/local/`, for example `my.h`.
+2. Create `app/src/ui/melodies/local/melody.conf` with one line:
 
     ```
-    CONFIG_APP_MELODY_FILE="src/melodies/local/my.h"
+    CONFIG_APP_MELODY_FILE="src/ui/melodies/local/my.h"
     ```
 
 3. Build with that file added to the configuration (`EXTRA_CONF_FILE` is relative to `app/`):
 
     ```sh
     west build -b meshtracker_x1 app -d build/meshtracker_x1 -p -- \
-      -DEXTRA_CONF_FILE=src/melodies/local/melody.conf
+      -DEXTRA_CONF_FILE=src/ui/melodies/local/melody.conf
     ```
 
 4. Check that the build used it: `grep CONFIG_APP_MELODY_FILE build/meshtracker_x1/app/zephyr/.config`.
@@ -78,14 +78,14 @@ Both files stay out of git, and the same command works for every later build.
 
 ```sh
 west build -b meshtracker_x1 app -d build/meshtracker_x1 -p -- \
-  -DCONFIG_APP_MELODY_FILE=\"src/melodies/local/my.h\"
+  -DCONFIG_APP_MELODY_FILE=\"src/ui/melodies/local/my.h\"
 ```
 
 The value is a Kconfig string, so the quotes are part of it and must be escaped in the shell.
 
 ### A new default for the project
 
-Change `app/src/melodies/default.h` itself and commit it. Do not point `app/prj.conf` at a file in `local/`: other clones do not have it, and their builds would stop.
+Change `app/src/ui/melodies/default.h` itself and commit it. Do not point `app/prj.conf` at a file in `local/`: other clones do not have it, and their builds would stop.
 
 ## Limits
 

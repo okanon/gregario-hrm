@@ -10,11 +10,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "ui.h"
-#include "battery.h"
-#include "buzzer.h"
-#include "safety.h"
-#include "storage.h"
+#include "ui/ui.h"
+#include "system/battery.h"
+#include "system/safety.h"
+#include "system/storage.h"
+#include "ui/buzzer.h"
 
 #include <errno.h>
 #include <zephyr/devicetree.h>

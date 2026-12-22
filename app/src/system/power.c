@@ -15,12 +15,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "battery.h"
-#include "buzzer.h"
-#include "power.h"
-#include "relay.h"
-#include "safety.h"
-#include "ui.h"
+#include "relay/relay.h"
+#include "system/battery.h"
+#include "system/power.h"
+#include "system/safety.h"
+#include "ui/buzzer.h"
+#include "ui/ui.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>

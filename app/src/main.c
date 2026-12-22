@@ -23,17 +23,17 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include "battery.h"
-#include "button.h"
-#include "buzzer.h"
-#include "diag.h"
-#include "downstream.h"
-#include "power.h"
-#include "relay.h"
-#include "reset_log.h"
-#include "safety.h"
-#include "storage.h"
-#include "ui.h"
+#include "relay/downstream.h"
+#include "relay/relay.h"
+#include "system/battery.h"
+#include "system/diag.h"
+#include "system/power.h"
+#include "system/reset_log.h"
+#include "system/safety.h"
+#include "system/storage.h"
+#include "ui/button.h"
+#include "ui/buzzer.h"
+#include "ui/ui.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 

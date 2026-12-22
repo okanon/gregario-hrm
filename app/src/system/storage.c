@@ -33,7 +33,7 @@
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/printk.h>
 
-#include "storage.h"
+#include "system/storage.h"
 
 LOG_MODULE_REGISTER(storage, CONFIG_APP_LOG_LEVEL);
 

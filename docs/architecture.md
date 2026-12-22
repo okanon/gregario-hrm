@@ -188,10 +188,9 @@ flowchart TB
     subgraph app["Application (app/src)"]
         direction LR
         main["main.c<br/>main loop"]
-        safety["safety.c<br/>WDT, DFU, reset cause"]
-        power["power.c<br/>power button, System OFF,<br/>unused parts off"]
-        buzzer["buzzer.c<br/>tones"]
-        relay["relay, upstream, downstream,<br/>button, ui, diag,<br/>battery"]
+        system["system/<br/>safety, power, battery,<br/>storage, reset_log, diag"]
+        relay["relay/<br/>relay, upstream,<br/>downstream"]
+        ui["ui/<br/>ui, button, buzzer"]
     end
     subgraph ncs["nRF Connect SDK v3.4.3 / Zephyr 4.4.2"]
         direction LR
@@ -212,26 +211,27 @@ flowchart TB
 ```
 
 - The application depends only on the board contract (section 2).
+- The folders under `app/src` group the modules by function; they are not layers. Modules call across them where needed (for example `system/power.c` uses `relay/` and `ui/buzzer.c`, and `relay/` counts in `system/diag.c`). Headers are included by their path under `app/src`, for example `#include "relay/relay.h"`.
 - Code taken from other projects keeps its copyright and license notice (NFR-601).
 
 ### 5.2 Modules
 
-| Module           | Responsibility                                                                                   | Status |
-|------------------|--------------------------------------------------------------------------------------------------|--------|
-| `main.c`         | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists |
-| `safety.c/h`     | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists |
-| `power.c/h`      | Power button, System OFF, unused parts off                                                       | Exists |
-| `buzzer.c/h`     | Buzzer tones with a timer that always stops the sound                                            | Exists |
-| `log_format.c`   | Log lines with aligned module names                                                              | Exists |
-| `relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists |
-| `upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists |
-| `downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists |
-| `button.c/h`     | Click counting (double and triple click)                                                         | Exists |
-| `ui.c/h`         | LED patterns and buzzer events, mute                                                             | Exists |
-| `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists |
-| `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists |
-| `storage.c/h`    | Persistent storage in `storage_partition` (settings with NVS), check of its format at start      | Exists |
-| `reset_log.c/h`  | Reset history (watchdog, crash, lockup) kept in storage; crash mark in RAM                       | Exists |
+| Module                 | Responsibility                                                                                   | Status |
+|------------------------|--------------------------------------------------------------------------------------------------|--------|
+| `main.c`               | Main loop: calls `safety_poll()`, `power_poll()`, `button_poll()` and `ui_update()` every 100 ms | Exists |
+| `system/safety.c/h`    | Watchdog, DFU entry (button, 1200 bps touch), reset cause                                        | Exists |
+| `system/power.c/h`     | Power button, System OFF, unused parts off                                                       | Exists |
+| `system/log_format.c`  | Log lines with aligned module names                                                              | Exists |
+| `system/diag.c/h`      | Diagnostic counters, periodic log output                                                         | Exists |
+| `system/battery.c/h`   | Battery voltage measurement and low battery detection                                            | Exists |
+| `system/storage.c/h`   | Persistent storage in `storage_partition` (settings with NVS), check of its format at start      | Exists |
+| `system/reset_log.c/h` | Reset history (watchdog, crash, lockup) kept in storage; crash mark in RAM                       | Exists |
+| `relay/relay.c/h`      | Relay state machine and events; `relay_fwd.c` forwarding, `relay_up.c` upstream connection steps | Exists |
+| `relay/upstream.c/h`   | Scanning, connecting, service discovery and subscription toward the phone                        | Exists |
+| `relay/downstream.c/h` | Advertising, the HRS GATT service, notifications toward the bike computer                        | Exists |
+| `ui/buzzer.c/h`        | Buzzer tones with a timer that always stops the sound                                            | Exists |
+| `ui/button.c/h`        | Click counting (double and triple click)                                                         | Exists |
+| `ui/ui.c/h`            | LED patterns and buzzer events, mute                                                             | Exists |
 
 The behavior of each module is in the [design](design.md).
 

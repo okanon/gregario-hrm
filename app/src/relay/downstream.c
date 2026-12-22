@@ -18,8 +18,8 @@
 #include <zephyr/bluetooth/uuid.h>
 #include <zephyr/logging/log.h>
 
-#include "downstream.h"
-#include "relay.h"
+#include "relay/downstream.h"
+#include "relay/relay.h"
 
 LOG_MODULE_REGISTER(downstream, CONFIG_APP_LOG_LEVEL);
 
