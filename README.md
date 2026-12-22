@@ -37,8 +37,8 @@ Any phone app that broadcasts the standard BLE Heart Rate Service should work, s
 
 | Phone  | App       | Heart rate source | Status | Firmware | Reported by |
 |--------|-----------|-------------------|--------|----------|-------------|
-| iPhone | AirHRM    | AirPods Pro 3     | Works  | v0.3.1   | maintainer  |
-| iPhone | HeartCast | AirPods Pro 3     | Works  | v0.3.1   | maintainer  |
+| iPhone | AirHRM    | AirPods Pro 3     | Works  | v0.4.0   | maintainer  |
+| iPhone | HeartCast | AirPods Pro 3     | Works  | v0.4.0   | maintainer  |
 
 ### Bike computers
 
@@ -46,7 +46,7 @@ Bike computers that support standard BLE heart rate sensors should work.
 
 | Bike computer      | Status | Firmware | Reported by |
 |--------------------|--------|----------|-------------|
-| iGPSPORT BSC100Max | Works  | v0.3.1   | maintainer  |
+| iGPSPORT BSC100Max | Works  | v0.4.0   | maintainer  |
 
 BSC100Max: after about 90 s without heart rate (for example while switching phone apps), it can show 0 for a while before it shows heart rate again.
 
