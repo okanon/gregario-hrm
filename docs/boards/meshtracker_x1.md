@@ -44,7 +44,7 @@ A sealed LoRa tracker with an nRF52840, an RGB LED, a buzzer, one button and a b
 | RTC power                                                    | gpio-hog `rtc-power-on`                                                              | Low (overlay)                                                                                  | P0.09                             |
 | REG0 DC/DC                                                   | `reg0`                                                                               | Disabled in the overlay (LDO mode), because it is not known whether the board has the inductor | —                                 |
 
-`app/src/power.c` sets these pins at start and again before System OFF.
+`app/src/system/power.c` sets these pins at start and again before System OFF.
 
 ## Bootloader behavior
 

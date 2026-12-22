@@ -22,26 +22,32 @@ app/
 ├── prj.conf
 ├── boards/<board>.overlay  Capability names, unused peripherals off
 ├── dts/bindings/           Binding of the battery curve node (11.5)
-└── src/
+└── src/                    Headers included by path, e.g. "relay/relay.h"
     ├── main.c              Main loop
-    ├── safety.c/h          Watchdog, DFU entry, reset cause          (exists)
-    ├── power.c/h           Power button, System OFF, parts off       (exists)
-    ├── buzzer.c/h          Tones, background player                  (exists)
-    ├── melodies/           Power on and off melodies, note names     (exists)
-    ├── relay.c/h           State machine, events, relay_wq           (exists)
-    ├── relay_fwd.c         Forwarding queue, sending, Control Point  (exists)
-    ├── relay_up.c          Upstream steps, up_conn_gone()            (exists)
-    ├── relay_internal.h    Shared by the relay files only            (exists)
-    ├── upstream.c/h        Scan, connect, discovery, subscription    (exists)
-    ├── downstream.c/h      Advertising, HRS service, notify          (exists)
-    ├── log_format.c        Log lines with aligned module names       (exists)
-    ├── button.c/h          Click counting                            (exists)
-    ├── ui.c/h              LED patterns, sound requests, mute        (exists)
-    ├── diag.c/h            Counters, periodic log                    (exists)
-    ├── battery.c/h         Battery measurement, Battery Service      (exists)
-    ├── storage.c/h         Persistent storage (settings, NVS)        (exists)
-    └── reset_log.c/h/.ld   Reset history, crash mark                 (exists)
+    ├── system/
+    │   ├── safety.c/h      Watchdog, DFU entry, reset cause
+    │   ├── power.c/h       Power button, System OFF, parts off
+    │   ├── battery.c/h     Battery measurement, Battery Service
+    │   ├── storage.c/h     Persistent storage (settings, NVS)
+    │   ├── reset_log.c/h   Reset history, crash mark
+    │   ├── reset_log.ld    Places the crash mark (11.7)
+    │   ├── diag.c/h        Counters, periodic log
+    │   └── log_format.c    Log lines with aligned module names
+    ├── relay/
+    │   ├── relay.c/h       State machine, events, relay_wq
+    │   ├── relay_fwd.c     Forwarding queue, sending, Control Point
+    │   ├── relay_up.c      Upstream steps, up_conn_gone()
+    │   ├── relay_internal.h Shared by the relay files only
+    │   ├── upstream.c/h    Scan, connect, discovery, subscription
+    │   └── downstream.c/h  Advertising, HRS service, notify
+    └── ui/
+        ├── ui.c/h          LED patterns, sound requests, mute
+        ├── button.c/h      Click counting
+        ├── buzzer.c/h      Tones, background player
+        └── melodies/       Power on and off melodies, note names
 ```
+
+The folders group the modules by function (architecture, 5.1); they are not layers, and modules call across them.
 
 Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier: Apache-2.0`. Comments in code are in English.
 
@@ -384,7 +390,7 @@ Proposal: a 1 s delayable work on `relay_wq` stores `k_uptime_get()` in an atomi
 - Every tone, blocking or not, starts through `tone_start()`: duty 50 %, length cut to 1 s, guard restarted. Frequencies outside 100 Hz–10 kHz play as silence.
 - Event sounds (`buzzer_request()`) play in the background: a work item on the system work queue takes the request, a delayable work item steps through the tones. Both run on the same queue, so the player state has one user; only the pending request is shared (spinlock). A request with a higher priority than the sound playing replaces it, a lower one is dropped. `ui` gives the priority (low battery > heart rate lost > relay started > heart rate back > mute turned off > click) and applies mute.
 - `buzzer_power_off()` first stops the player for good (`k_work_cancel_sync()`, `k_work_cancel_delayable_sync()`, pulse width 0, rail off), so the PWM and `sensor_power` have one owner at a time.
-- The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/melodies/default.h`; see [melodies](melodies.md)). A melody file may also define the low battery melody (`melody_low_battery[]` with `MELODY_HAS_LOW_BATTERY`); without it the cut-off plays the warning sound. They block the main thread, and the power on melody plays before the first watchdog feed, so they are cut at 2 s (power on) and 2.5 s (power off, played right after a feed) whatever the file contains.
+- The power on and power off melodies come from the header selected by `CONFIG_APP_MELODY_FILE` (default `src/ui/melodies/default.h`; see [melodies](melodies.md)). A melody file may also define the low battery melody (`melody_low_battery[]` with `MELODY_HAS_LOW_BATTERY`); without it the cut-off plays the warning sound. They block the main thread, and the power on melody plays before the first watchdog feed, so they are cut at 2 s (power on) and 2.5 s (power off, played right after a feed) whatever the file contains.
 - `K_MSEC()` and `MIN()` evaluate their argument more than once: never pass them a call with side effects such as `tone_start()`.
 
 ### 11.4 Power off
