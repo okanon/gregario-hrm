@@ -11,7 +11,7 @@ This document describes how the firmware is built inside: source files and inter
 | [Boards](boards/README.md)      | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off, the Battery and Device Information services (FR-207, FR-208), and persistent storage: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag`, `battery` and `storage` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
+Status: draft, 2026-12-21. Stages 1–3 of section 14 are implemented, and from stage 4 the LED patterns, button clicks, relay session sounds, the melody file, the diagnostics module, Bluetooth shutdown at power off and auto power off, and from stage 6 the battery measurement, warning and cut-off, the Battery and Device Information services (FR-207, FR-208), and persistent storage: the sections on `safety`, `power`, `buzzer`, `relay`, `upstream`, `downstream`, `button`, `ui`, `diag`, `battery`, `storage` and `reset_log` describe existing code. Parts marked *(planned)* belong to later stages; their names marked *(proposed)* may change during implementation. Facts about Zephyr behavior refer to Zephyr 4.4.2 as shipped with nRF Connect SDK v3.4.3.
 
 ## 1. Source layout
 
@@ -39,7 +39,8 @@ app/
     ├── ui.c/h              LED patterns, sound requests, mute        (exists)
     ├── diag.c/h            Counters, periodic log                    (exists)
     ├── battery.c/h         Battery measurement, Battery Service      (exists)
-    └── storage.c/h         Persistent storage (settings, NVS)        (exists)
+    ├── storage.c/h         Persistent storage (settings, NVS)        (exists)
+    └── reset_log.c/h/.ld   Reset history, crash mark                 (exists)
 ```
 
 Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier: Apache-2.0`. Comments in code are in English.
@@ -86,7 +87,9 @@ Every source file carries `SPDX-FileCopyrightText` and `SPDX-License-Identifier:
 | `ui`         | `void ui_sound(enum ui_sound)`                                                              | Any thread                         | Request an event sound; mute applied here                                                                                                                        |
 | `storage`    | `void storage_init(void)`, `bool storage_ready(void)`, `storage_status(void)`               | `main()`; any thread               | Check of `storage_partition` and settings at start (11.6)                                                                                                        |
 | `storage`    | `int storage_load(const char *key, void *buf, size_t len)`                                  | `ui_init()`                        | Settings keys under `hrm/`; `-ENODEV` without storage                                                                                                            |
-| `storage`    | `int storage_save(const char *key, const void *buf, size_t len)`                            | `ui` (main thread)                 | Writes flash; call only when the value changes                                                                                                                   |
+| `storage`    | `int storage_save(const char *key, const void *buf, size_t len)`                            | `ui`, `reset_log` (main thread)    | Writes flash; call only when the value changes                                                                                                                   |
+| `reset_log`  | `void reset_log_init(void)`                                                                 | `main()`                           | Counts a restart after a watchdog reset, crash or lockup (11.7)                                                                                                  |
+| `reset_log`  | `void reset_log_format(char *buf, size_t size)`                                             | `diag` (system work queue)         | The history for the log                                                                                                                                          |
 | `buzzer`     | `void buzzer_request(tones, count, prio)`                                                   | `ui`                               | Play tones in the background on the system work queue; priority applied here                                                                                     |
 
 Constants: `SAFETY_WDT_TIMEOUT_MS` 4000, `SAFETY_DFU_HOLD_MS` 3000, `SAFETY_POLL_INTERVAL_MS` 100, `POWER_OFF_HOLD_MS` 3000, `POWER_OFF_GUARD_MS` 10000, `POWER_OFF_RELEASE_TIMEOUT_MS` 10000.
@@ -362,7 +365,7 @@ for (;;) {
 }
 ```
 
-- Before the loop, `main()` calls `storage_init()` and then `safety_poll()` once, before the power on tone and before Bluetooth starts: the first start after another firmware erases `storage_partition` (about 0.7 s, 11.6).
+- Before the loop, `main()` calls `storage_init()`, `reset_log_init()` (11.7) and then `safety_poll()` once, before the power on tone and before Bluetooth starts: the first start after another firmware erases `storage_partition` (about 0.7 s, 11.6).
 - The watchdog is fed only in `safety_poll()`. Nothing else feeds it.
 - `safety.c` and its Kconfig (`CONFIG_WATCHDOG`, `CONFIG_RESET_ON_FATAL_ERROR`, `CONFIG_REBOOT`, `CONFIG_UART_LINE_CTRL`) are not changed by the relay work.
 
@@ -433,7 +436,17 @@ flowchart TD
     4. The mark is written through the settings NVS instance (`settings_storage_get()`) if it is missing, so the next start does not erase again. Settings uses NVS IDs from `0x8000`, so ID 1 never collides.
 - On any error the firmware runs without storage until the next start (`storage off(<err>)` in the start log); it never stops the boot. Raising the format version erases the data at the next start.
 - The start log shows `storage new`, `storage ok`, `storage erased` or `storage off(<err>)`. Erasing logs its duration: 684 ms for 32 KiB on both boards.
+- `hrm/resets`: 16 bytes, the reset history (11.7). Written by `reset_log_init()` only at a start after a watchdog reset, a crash or a lockup.
 - Up to the first watchdog feed the worst case is about 2.1 s (a repair while mounting other data, the erase, and a second erase after a failed init), within the 4 s timeout.
+
+### 11.7 Reset history
+
+- `RESETREAS` (read once in `safety.c`) shows a watchdog reset (`DOG`) and a CPU lockup (`LOCKUP`), but a crash and an intended soft reset both show as `SREQ`: NCS `CONFIG_RESET_ON_FATAL_ERROR` resets with `sys_arch_reboot()`, and the UF2 bootloader also resets the chip after writing firmware or leaving DFU.
+- A crash therefore leaves a mark in RAM: magic `CRSH`, the fatal error reason, the PC (0 when there is no exception frame) and a check value. The mark is written in front of Zephyr's fatal error path by wrapping `z_fatal_error()` with the linker option `--wrap=z_fatal_error`; the original path, the NCS handler and the safety Kconfig are unchanged. Wrapping `k_sys_fatal_error_handler()` does not work: its call stays inside `kernel/fatal.c`, where `--wrap` does not apply. Nothing is written to flash while handling the fault.
+- The mark must survive the UF2 bootloader, which runs between the reset and the firmware. The Adafruit and Meshtastic bootloaders use RAM from `0x20007F7C` (double reset magic at `0x20007F7C`, their no-init RAM from `0x20007F80`, data, bss and stack from `0x20008000`; `linker/nrf52840.ld` of both). A mark in Zephyr's usual no-init RAM (about `0x20009F00`) was overwritten (XIAO, 2026-12-22). The mark is therefore in its own section, placed first in no-init RAM (`CONFIG_NOINIT_SNIPPET_FIRST`, `reset_log.ld`), right after bss (about `0x20005800`); the link fails if it would reach `0x20007F7C`.
+- At start `reset_log_init()` copies the mark and clears it at once, so that it is never counted twice. The start counts as a crash only with `SREQ` and a valid mark; `DOG` and `LOCKUP` come first.
+- The history is the settings key `hrm/resets`: counts of watchdog resets, crashes and lockups (16 bits each, saturating) and the last one with its reason and PC. It is written only at a counted start. Without storage the start is still logged, with `(not stored)`.
+- There is no command to clear the history.
 
 ## 12. Configuration
 
@@ -459,6 +472,7 @@ flowchart TD
 | `CONFIG_BT_CTLR_TX_PWR_0` (choice `CONFIG_BT_CTLR_TX_PWR_*`) | 0 dBm                               | Transmit power. The SoftDevice Controller applies it as the default at start (`sdc_default_tx_power_set()` in `nrf/subsys/bluetooth/controller/hci_driver.c`)                  |
 | `CONFIG_FLASH`, `CONFIG_FLASH_MAP`, `CONFIG_NVS`             | y                                   | Persistent storage (11.6)                                                                                                                                                      |
 | `CONFIG_SETTINGS`, `CONFIG_SETTINGS_NVS`                     | y                                   | Persistent storage in `storage_partition` (11.6)                                                                                                                               |
+| `CONFIG_NOINIT_SNIPPET_FIRST`                                | y                                   | The crash mark goes first in no-init RAM, below the bootloader's RAM (11.7)                                                                                                    |
 | `CONFIG_NVS_LOG_LEVEL_WRN`                                   | y                                   | NVS logs its layout at every mount otherwise                                                                                                                                   |
 | `CONFIG_BT_SETTINGS`                                         | not set                             | No bonding                                                                                                                                                                     |
 | `CONFIG_BT_DIS`                                              | y                                   | Device Information Service (FR-208): manufacturer `Gregar.io`, model `Gregar.io HRM`, firmware revision from `app/VERSION`, hardware revision `$(BOARD)` (`app/Kconfig`)       |
@@ -513,7 +527,7 @@ Not in CI yet: the values are checked by hand after each build. From the final `
 
 | Resource            | Budget                                                                           | Now                                |
 |---------------------|----------------------------------------------------------------------------------|------------------------------------|
-| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 257,136 B, 31.9 % (X1, 2026-12-21) |
+| Flash (application) | ≤ 75 % of `code_partition`, about 591 KiB (NFR-107)                              | 258,064 B, 32.0 % (X1, 2026-12-22) |
 | `relay_wq` stack    | Measured, start 2048 bytes                                                       | 2048, not measured (D-11)          |
 | Connection slots    | 2                                                                                | 2                                  |
 | Forwarding queue    | 8 × 21 bytes                                                                     | 8 × 21 bytes                       |
@@ -551,4 +565,4 @@ At every stage:
 | D-11 | Event queue size and `relay_wq` stack size, after measurement (4, 3)                                                       |
 | D-12 | Apple overflow area: exact layout and the HRS bit, from captured advertisements (8.1)                                      |
 
-Open issues D-01, D-04 and D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
+Open issues D-01 and D-06 are in the [design](design.md#10-open-issues); OI-xx are in the [requirements](requirements.md#8-open-issues).
