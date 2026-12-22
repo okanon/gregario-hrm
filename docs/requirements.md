@@ -11,7 +11,7 @@ This document defines what Gregar.io HRM must do and under which constraints. It
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, no-contact notifications are dropped (FR-107), and the Battery and Device Information services are exposed (FR-207, FR-208); a failed upstream link is retried after a wait (version 0.3.1). Mute is kept across power off (FR-406).
+Status: draft, 2026-12-21. The relay, the user interface, power off and battery handling are implemented, no-contact notifications are dropped (FR-107), and the Battery and Device Information services are exposed (FR-207, FR-208); a failed upstream link is retried after a wait (version 0.3.1). Mute and a reset history are kept across power off (FR-406, FR-604).
 
 Conventions:
 
@@ -175,7 +175,7 @@ Button actions (boards with a user button):
 | FR-601 | Firmware **must** be written as a UF2 file over USB through the existing UF2 bootloader.                                                                                                              |
 | FR-602 | The running firmware **must** enter DFU on request: by opening the USB serial port at 1200 bps on every board, and by holding the user button for 3 s while USB powered on boards with a user button. |
 | FR-603 | The firmware **must** print logs and diagnostic counters (received, sent, dropped by reason, send errors, disconnections, Control Point errors) over USB serial.                                      |
-| FR-604 | The firmware **must** report the reset cause at start (power on, watchdog, software reset, crash, wake from power off).                                                                               |
+| FR-604 | The firmware **must** report the reset cause at start (power on, watchdog, software reset, crash, wake from power off). It **should** keep the number of restarts after a watchdog reset, a crash or a CPU lockup, and the last one, across power off.                                                                               |
 | FR-605 | Logging **must not** block the firmware when USB is not connected.                                                                                                                                    |
 
 ## 5. Non-functional requirements

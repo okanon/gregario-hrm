@@ -30,6 +30,7 @@
 #include "downstream.h"
 #include "power.h"
 #include "relay.h"
+#include "reset_log.h"
 #include "safety.h"
 #include "storage.h"
 #include "ui.h"
@@ -105,6 +106,7 @@ int main(void)
 	 * after another firmware erases storage_partition (up to about 0.7 s),
 	 * so feed the watchdog right after it. */
 	storage_init();
+	reset_log_init();
 	safety_poll();
 
 	ui_init();

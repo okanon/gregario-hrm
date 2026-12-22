@@ -13,7 +13,7 @@ This document does not name boards except as examples. Board-specific facts (par
 | [Boards](boards/README.md)            | Supported boards, their capabilities and roles, one document per board          |
 | [Reference peers](peers.md)           | Phone apps and bike computers used in tests, and what they were seen to do      |
 
-Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), the Battery and Device Information services, and persistent storage (`storage.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
+Status: draft, 2026-12-21. Implemented: safety net (`safety.c`), power button (`power.c`), buzzer (`buzzer.c`), the relay (`relay.c`, `upstream.c`, `downstream.c`), the user interface (`button.c`, `ui.c`) diagnostics (`diag.c`), Bluetooth shutdown and auto power off before System OFF, battery handling (`battery.c`), the Battery and Device Information services, persistent storage (`storage.c`) and the reset history (`reset_log.c`). Parts marked *(planned)* follow the design and do not exist in code yet.
 
 ## 1. System context
 
@@ -231,6 +231,7 @@ flowchart TB
 | `diag.c/h`       | Diagnostic counters, periodic log output                                                         | Exists |
 | `battery.c/h`    | Battery voltage measurement and low battery detection                                            | Exists |
 | `storage.c/h`    | Persistent storage in `storage_partition` (settings with NVS), check of its format at start      | Exists |
+| `reset_log.c/h`  | Reset history (watchdog, crash, lockup) kept in storage; crash mark in RAM                       | Exists |
 
 The behavior of each module is in the [design](design.md).
 

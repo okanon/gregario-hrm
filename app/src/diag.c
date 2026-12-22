@@ -6,6 +6,7 @@
  */
 
 #include "diag.h"
+#include "reset_log.h"
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -132,6 +133,11 @@ static void log_handler(struct k_work *work)
 	format_link(down, sizeof(down), DIAG_LINK_DOWN);
 	format_send_errors(errs, sizeof(errs));
 	LOG_INF("links up-disc %s down-disc %s send-err %s", up, down, errs);
+
+	char resets[80];
+
+	reset_log_format(resets, sizeof(resets));
+	LOG_INF("resets %s", resets);
 
 	k_work_reschedule(&log_work, K_MSEC(DIAG_PERIOD_MS));
 }

@@ -22,7 +22,16 @@ target_sources(app PRIVATE
 	src/diag.c
 	src/battery.c
 	src/storage.c
+	src/reset_log.c
 )
+
+# Reset history (src/reset_log.c): a crash mark is written in front of
+# Zephyr's fatal error path, which stays unchanged. z_fatal_error() is
+# wrapped rather than k_sys_fatal_error_handler(), because the call to the
+# latter stays inside kernel/fatal.c, where --wrap does not apply.
+zephyr_ld_options(-Wl,--wrap=z_fatal_error)
+# The crash mark goes first in no-init RAM, below the bootloader's RAM.
+zephyr_linker_sources(NOINIT src/reset_log.ld)
 
 # Power on and power off melodies (CONFIG_APP_MELODY_FILE): relative to
 # this directory or absolute. Melody files include "notes.h" from

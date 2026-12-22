@@ -413,12 +413,13 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
 | Control Point write errors | Failed writes to upstream 0x2A39                                                                                            |
 | Event queue full           | Bluetooth events that could not be handed to the relay                                                                      |
 
-- Counters are printed every 60 s, together with a heartbeat line (uptime, watchdog status, relay state), and are lost at power off. *(Open: keep them across software resets.)*
+- Counters are printed every 60 s, together with a heartbeat line (uptime, watchdog status, relay state), and are lost at power off and reset. They are not stored, to save flash writes; only the reset history below is.
 - Example of the counter lines:
 
   ```
   stats rx 812 sent 790 drop full 0 long 0 no-down 0 no-contact 22 cp-err 0 evt-full 0
   links up-disc 2 (last 0x13) down-disc 1 (last 0x08) send-err 3 (-5 x2, -128 x1)
+  resets wdt 0 crash 1 lockup 0, last crash (reason 25, pc 0x00052a90)
   ```
 
 - Until a host opens the console, output collects in a 4 KiB buffer and later output is dropped once it is full, so the lines at start are kept. Every heartbeat also repeats the version, device name and address:
@@ -429,6 +430,7 @@ Logs go to the USB serial console. Output never waits for USB; when nothing is c
   ```
 
 - At start, the log shows the reset cause (FR-604) and the watchdog status (`wdt=armed(...)`, `wdt=inherited(...)` or `wdt=off(err=...)`).
+- Reset history (FR-604): restarts after a watchdog reset, a crash (fatal error) or a CPU lockup are counted in flash, with the last one, and kept across power off and firmware updates. Other starts (power on, reset button, wake from System OFF, the restart after DFU) are not counted. A counted start logs a warning (`restarted after crash; resets ...`); the counts are also printed at start and every 60 s (`resets ...`). For a crash, `reason` is Zephyr's fatal error reason (`K_ERR_*`: 0 CPU exception, 2 stack check, 3 oops, 4 panic; 16 and above are ARM fault types, for example 25 a precise data bus error) and `pc` the address of the faulting instruction, which `addr2line` on the `zephyr.elf` of the same build turns into a function and line. Details are in the [detailed design](detailed-design.md), 11.7.
 - The ATT MTU of each connection is logged.
 
 ## 9. Tunable values
@@ -463,7 +465,6 @@ The configuration symbols are listed in the [detailed design](detailed-design.md
 | ID   | Issue                                                                                                                  |
 |------|------------------------------------------------------------------------------------------------------------------------|
 | D-01 | Advertising, scan and connection parameters, transmit power: values and how to set them (3.1, 4.3)                     |
-| D-04 | Keeping diagnostic counters and the reset cause across software resets (8)                                             |
 | D-06 | Low battery warning threshold (7.3): 3.6 V initial; check the time from warning to cut-off by running the battery down |
 
 Open issues of the requirements (OI-xx) are listed only in the [requirements](requirements.md#8-open-issues). Those that affect this document: OI-04 (3.2), OI-05 (4.1), OI-06 (6.4).
