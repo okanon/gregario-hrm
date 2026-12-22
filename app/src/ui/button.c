@@ -9,9 +9,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "button.h"
-#include "relay.h"
-#include "ui.h"
+#include "ui/button.h"
+#include "relay/relay.h"
+#include "ui/ui.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>

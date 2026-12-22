@@ -25,7 +25,7 @@
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/conn.h>
 
-#include "upstream.h"
+#include "relay/upstream.h"
 
 /* Relay states (docs/design.md section 2.1). */
 enum relay_state {

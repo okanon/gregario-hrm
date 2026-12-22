@@ -44,9 +44,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "battery.h"
-#include "power.h"
-#include "safety.h"
+#include "system/battery.h"
+#include "system/power.h"
+#include "system/safety.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>

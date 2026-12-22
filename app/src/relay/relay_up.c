@@ -18,10 +18,10 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
 
-#include "diag.h"
-#include "relay.h"
-#include "relay_internal.h"
-#include "upstream.h"
+#include "relay/relay.h"
+#include "relay/relay_internal.h"
+#include "relay/upstream.h"
+#include "system/diag.h"
 
 LOG_MODULE_DECLARE(relay, CONFIG_APP_LOG_LEVEL);
 

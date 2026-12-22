@@ -33,12 +33,12 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/printk.h>
 
-#include "diag.h"
-#include "downstream.h"
-#include "relay.h"
-#include "relay_internal.h"
-#include "ui.h"
-#include "upstream.h"
+#include "relay/downstream.h"
+#include "relay/relay.h"
+#include "relay/relay_internal.h"
+#include "relay/upstream.h"
+#include "system/diag.h"
+#include "ui/ui.h"
 
 LOG_MODULE_REGISTER(relay, CONFIG_APP_LOG_LEVEL);
 

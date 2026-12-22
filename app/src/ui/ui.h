@@ -12,8 +12,8 @@
 #ifndef UI_H_
 #define UI_H_
 
-#include "power.h"
-#include "relay.h"
+#include "relay/relay.h"
+#include "system/power.h"
 
 /**
  * Configure the LEDs (off) and read the stored mute. When muted, blink

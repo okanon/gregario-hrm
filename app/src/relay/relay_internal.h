@@ -20,8 +20,8 @@
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/kernel.h>
 
-#include "relay.h"
-#include "upstream.h"
+#include "relay/relay.h"
+#include "relay/upstream.h"
 
 /* ---------- relay.c: state machine ---------- */
 

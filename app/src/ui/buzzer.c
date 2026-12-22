@@ -9,8 +9,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "buzzer.h"
-#include "safety.h"
+#include "ui/buzzer.h"
+#include "system/safety.h"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>

@@ -38,9 +38,9 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/printk.h>
 
-#include "reset_log.h"
-#include "safety.h"
-#include "storage.h"
+#include "system/reset_log.h"
+#include "system/safety.h"
+#include "system/storage.h"
 
 LOG_MODULE_REGISTER(reset_log, CONFIG_APP_LOG_LEVEL);
 

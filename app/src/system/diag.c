@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "diag.h"
-#include "reset_log.h"
+#include "system/diag.h"
+#include "system/reset_log.h"
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>

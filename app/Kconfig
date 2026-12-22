@@ -17,11 +17,11 @@ source "subsys/logging/Kconfig.template.log_config"
 
 config APP_MELODY_FILE
 	string "Power on and power off melody file"
-	default "src/melodies/default.h"
+	default "src/ui/melodies/default.h"
 	help
 	  Header that defines melody_power_on[] and melody_power_off[]
-	  (see src/melodies/default.h). Relative to the app directory, or an
-	  absolute path. Files under src/melodies/local/ are ignored by git,
+	  (see src/ui/melodies/default.h). Relative to the app directory, or an
+	  absolute path. Files under src/ui/melodies/local/ are ignored by git,
 	  for melodies that must not be committed. buzzer.c enforces the
 	  limits whatever the file contains.
 
@@ -96,7 +96,7 @@ config APP_LOG_SOURCE_WIDTH
 	range 1 32
 	help
 	  Module names shorter than this are right-aligned to this width
-	  (app/src/log_format.c), so that messages line up. 10 fits every
+	  (app/src/system/log_format.c), so that messages line up. 10 fits every
 	  application module.
 
 config APP_RELAY_WQ_STACK_SIZE
